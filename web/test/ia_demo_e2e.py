@@ -1,12 +1,14 @@
 import json
 import os
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("DEMO_BASE_URL", "http://127.0.0.1:49273")
+CAREER = {"configVersion": 2, "mode": "career", "modules": {"jobs": True, "materials": True, "inspirations": True, "questions": True, "ai-settings": True}, "defaultHome": "/jobs", "startup": "restore"}
 coverage = []
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
-    context = browser.new_context(viewport={"width": 1440, "height": 950})
+    context = browser.new_context(viewport={"width": 1440, "height": 950}, accept_downloads=True)
     page = context.new_page()
     errors = []
     requests = []
@@ -16,10 +18,16 @@ with sync_playwright() as p:
     page.goto(f"{BASE}/", wait_until="networkidle")
     assert page.url.endswith("/inspirations")
     rail = page.locator(".strata-rail")
+    assert [rail.get_by_role("link").nth(i).inner_text() for i in range(3)] == ["项目库", "灵感库", "历史对话"]
+    rail.get_by_role("button", name="设置", exact=True).click()
+    settings = page.get_by_role("dialog", name="设置")
+    assert settings.get_by_text("资产沉淀视图：项目库、灵感库、历史对话", exact=True).count() == 1
+    assert settings.get_by_text("飞书", exact=False).count() == 0
+    settings.get_by_role("button", name="求职准备", exact=False).click()
+    page.keyboard.press("Escape")
     assert [rail.get_by_role("link").nth(i).inner_text() for i in range(5)] == ["项目库", "灵感库", "问题库", "历史对话", "岗位流"]
     assert page.locator("header").get_by_text("公开 Demo · 虚构数据", exact=False).count() == 1
-    assert page.get_by_role("button", name="设置", exact=True).count() == 0
-    coverage.append("demo home, ordered navigation and no global settings UI")
+    coverage.append("settings entry, work presets, ordered navigation and no Feishu")
 
     page.goto(f"{BASE}/preferences", wait_until="networkidle")
     assert "pref=open" in page.url
@@ -85,8 +93,59 @@ with sync_playwright() as p:
     coverage.append("full AI context and browser-only fake streaming")
 
     page.goto(f"{BASE}/history", wait_until="networkidle")
+    assert page.url.endswith("/ai-settings")
     page.get_by_text("fake-provider / fake-demo-model", exact=True).first.wait_for()
     coverage.append("conversation history with fake provider")
+
+    rail.get_by_role("button", name="设置", exact=True).click()
+    settings = page.get_by_role("dialog", name="设置")
+    settings.get_by_role("button", name="个人空间", exact=False).click()
+    page.keyboard.press("Escape")
+    assert rail.get_by_role("link", name="岗位流", exact=True).count() == 0
+    assert rail.get_by_role("link", name="历史对话", exact=True).count() == 1
+    page.goto(f"{BASE}/jobs", wait_until="networkidle")
+    assert page.url.endswith("/materials")
+    page.goto(f"{BASE}/", wait_until="networkidle")
+    assert page.url.endswith("/materials")
+    coverage.append("module visibility, hidden route and startup fallback")
+
+    rail.get_by_role("button", name="设置", exact=True).click()
+    settings = page.get_by_role("dialog", name="设置")
+    settings.get_by_label("项目库", exact=True).uncheck()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="调整上下文", exact=True).click()
+    context_dialog = page.get_by_role("dialog", name="本次上下文")
+    context_dialog.wait_for()
+    assert context_dialog.get_by_text("素材故事", exact=True).count() == 0
+    context_dialog.get_by_role("button", name="关闭", exact=True).click()
+    coverage.append("AI context follows module visibility")
+
+    rail.get_by_role("button", name="设置", exact=True).click()
+    settings = page.get_by_role("dialog", name="设置")
+    settings.get_by_role("button", name="恢复默认", exact=True).click()
+    settings.get_by_role("button", name="数据管理", exact=True).click()
+    with page.expect_download() as download_info:
+        settings.get_by_role("button", name="导出 JSON", exact=True).click()
+    download = download_info.value
+    assert download.suggested_filename.startswith("strata-export-")
+    data = json.loads(Path(download.path()).read_text())
+    assert set(data["data"]) == {"jobs", "feedback_events", "preferences", "materials", "interview_questions", "inspirations", "conversations", "resume_strategy_reports"}
+    assert "model_usage_requests" not in data["data"]
+    settings.get_by_role("button", name="AI 设置", exact=True).click()
+    assert settings.get_by_text("fake-provider", exact=True).count() == 1
+    settings.get_by_role("button", name="关于", exact=True).click()
+    assert settings.get_by_text("长期职业资产积累与管理工作台", exact=True).count() == 1
+    page.keyboard.press("Escape")
+    coverage.append("settings groups, fictional JSON export, read-only AI and about")
+
+    migration = browser.new_context(viewport={"width": 1280, "height": 900})
+    migration.add_init_script("localStorage.setItem('nextcareer.workbench.v1', JSON.stringify({mode:'daily',modules:{jobs:true,materials:true,inspirations:true,questions:true,'ai-settings':true},defaultHome:'/materials',startup:'restore'}))")
+    old = migration.new_page()
+    old.goto(f"{BASE}/", wait_until="networkidle")
+    assert old.url.endswith("/inspirations")
+    migrated = json.loads(old.evaluate("localStorage.getItem('nextcareer.workbench.v1')"))
+    assert migrated["configVersion"] == 2 and migrated["modules"]["jobs"] is False and migrated["modules"]["questions"] is False
+    coverage.append("legacy workbench JSON resets to configVersion 2")
 
     state = json.loads(page.evaluate("localStorage.getItem('nextcareer.public-demo.v1')"))
     assert state["preferences"]["id"] == "10000000-0000-4000-8000-000000000201"
@@ -99,16 +158,17 @@ with sync_playwright() as p:
     coverage.append("only fictional local state and reset")
 
     mobile = browser.new_context(viewport={"width": 390, "height": 844})
+    mobile.add_init_script(f"localStorage.setItem('nextcareer.workbench.v1', JSON.stringify({json.dumps(CAREER)}))")
     m = mobile.new_page()
     m.goto(f"{BASE}/jobs", wait_until="networkidle")
     mobile_nav = m.locator("nav").nth(1)
     assert [mobile_nav.get_by_role("link").nth(i).inner_text() for i in range(4)] == ["项目库", "问题库", "历史对话", "岗位流"]
-    assert m.get_by_role("button", name="设置", exact=True).count() == 0
+    assert m.get_by_role("button", name="设置", exact=True).count() == 1
     assert m.get_by_role("complementary", name="岗位详情").count() == 0
     m.get_by_role("button", name="展开详情", exact=True).first.click()
     assert m.get_by_role("button", name="收起详情", exact=True).count() == 1
     assert m.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
-    coverage.append("mobile navigation, inline details and no overflow")
+    coverage.append("mobile settings, navigation, inline details and no overflow")
 
     assert not errors, errors
     assert not [url for url in requests if "/api/" in url], requests
