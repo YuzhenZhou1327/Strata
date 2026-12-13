@@ -11,6 +11,7 @@ import MaterialsPage from '@/pages/MaterialsPage'
 import QuestionsPage from '@/pages/QuestionsPage'
 import { resetDemoState } from '@/demo/demoApi'
 
+const isDemo = import.meta.env.VITE_DEMO_MODE !== 'false'
 const navItems = [
   { to: '/materials', label: '项目库', icon: FolderOpen, desc: '记录项目经历，沉淀关键判断' },
   { to: '/inspirations', label: '灵感库', icon: Lightbulb, desc: '随手记下准备中的想法与表达', desktopOnly: true },
@@ -34,11 +35,11 @@ function Header() {
     <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:gap-3 sm:px-8">
       <h1 className="shrink-0 whitespace-nowrap text-lg font-semibold">{current.label}</h1>
       <span className="hidden text-sm text-muted-foreground sm:inline">{current.desc}</span>
-      <span className="ml-auto inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-800">
+      {isDemo && <span className="ml-auto inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-800">
         公开 Demo · 虚构数据
         <button type="button" className="underline underline-offset-2" onClick={() => { resetDemoState(); window.location.reload() }}>重置</button>
-      </span>
-      <button type="button" className="ml-1 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => window.dispatchEvent(new CustomEvent('nextcareer:open-ai'))}>
+      </span>}
+      <button type="button" className={`${isDemo ? 'ml-1' : 'ml-auto'} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground`} onClick={() => window.dispatchEvent(new CustomEvent('nextcareer:open-ai'))}>
         <Sparkles className="size-3.5" />AI 助手
       </button>
     </header>

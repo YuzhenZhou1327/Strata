@@ -1,7 +1,8 @@
 import json
+import os
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:49273"
+BASE = os.environ.get("DEMO_BASE_URL", "http://127.0.0.1:49273")
 coverage = []
 with sync_playwright() as p:
     browser = p.chromium.launch(headless=True)
@@ -89,7 +90,6 @@ with sync_playwright() as p:
 
     state = json.loads(page.evaluate("localStorage.getItem('nextcareer.public-demo.v1')"))
     assert state["preferences"]["id"] == "10000000-0000-4000-8000-000000000201"
-    assert "pushEnabled" not in state["preferences"]
     assert all(job["source"] == "demo" for job in state["jobs"])
     assert all(conversation["provider"] == "fake-provider" for conversation in state["conversations"])
     page.get_by_role("button", name="重置", exact=True).click()

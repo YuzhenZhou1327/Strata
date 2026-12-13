@@ -10,9 +10,9 @@ import type {
 import type { Repository } from './repository'
 
 /**
- * 公开 Demo 的数据访问实现。所有请求均由浏览器内 fake provider 处理。
+ * Repository 的同源 API 实现。公开 Demo 会拦截这些请求；私有化部署连接自己的后端。
  */
-export const API_BASE = '/api'
+export const API_BASE: string = import.meta.env.VITE_API_BASE ?? '/api'
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init)

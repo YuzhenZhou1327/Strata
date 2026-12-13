@@ -1,15 +1,20 @@
 {
-  "name": "strata-public-demo",
+  "name": "strata",
   "private": true,
   "version": "0.5.0",
-  "description": "Strata 跬步 · 浏览器内虚构数据公开演示",
+  "description": "Strata 跬步 · 虚构 Demo 与通用私有化部署",
   "workspaces": [
-    "web"
+    "web",
+    "api"
   ],
   "scripts": {
     "dev": "npm run dev --workspace web",
+    "dev:web": "npm run dev --workspace web",
+    "dev:api": "npm run dev --workspace api",
     "build": "npm run build --workspace web",
     "lint": "npm run lint --workspace web",
-    "preview": "npm run preview --workspace web"
+    "preview": "npm run preview --workspace web",
+    "seed": "npm run seed --workspace api",
+    "migrate:generate": "npm run migrate:generate --workspace api"
   }
 }
