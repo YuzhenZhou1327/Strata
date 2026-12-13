@@ -10,9 +10,7 @@ import type {
 } from '@/types'
 
 /**
- * 数据访问层接口。
- * 骨架阶段由 memoryRepository 实现（内存 + 假数据）；
- * M2 将用 Postgres 实现同一接口进行替换，页面代码无需改动。
+ * 公开 Demo 的数据访问层接口，由浏览器内虚构数据适配器实现。
  */
 export interface Repository {
   /** 按派生状态筛选岗位；sort=score 匹配分降序（默认，30 天无反馈沉底），sort=time 采集时间倒序 */

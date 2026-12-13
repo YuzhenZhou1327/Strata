@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { estimateAIContext } from '@/lib/aiApi'
 import { useRepository } from '@/lib/repository'
-import { useWorkbench } from '@/lib/workbench'
 import { cn } from '@/lib/utils'
 import type { AIContextEstimate, AIContextSelection, Material, Preferences } from '@/types'
 
@@ -19,7 +18,6 @@ interface Props {
 
 export function ContextSelector({ open, selection, startPreview = false, onCancel, onApply }: Props) {
   const repo = useRepository()
-  const { settings } = useWorkbench()
   const navigate = useNavigate()
   const [draft, setDraft] = useState(selection)
   const [materials, setMaterials] = useState<Material[]>([])
@@ -33,20 +31,16 @@ export function ContextSelector({ open, selection, startPreview = false, onCance
 
   useEffect(() => {
     if (!open) return
-    setDraft({
-      ...selection,
-      materialIds: settings.modules.materials ? selection.materialIds : [],
-      jobIds: settings.modules.jobs ? selection.jobIds : [],
-    })
+    setDraft({ ...selection })
     setSearch('')
     setPreview(startPreview)
     setError(null)
-    void Promise.all([settings.modules.materials ? repo.listMaterials() : Promise.resolve([]), repo.getPreferences()]).then(([ms, p]) => {
+    void Promise.all([repo.listMaterials(), repo.getPreferences()]).then(([ms, p]) => {
       setMaterials(ms)
       setPrefs(p)
     })
     closeRef.current?.focus()
-  }, [open, repo, selection, startPreview, settings.modules.materials, settings.modules.jobs])
+  }, [open, repo, selection, startPreview])
 
   useEffect(() => {
     if (!open) return
@@ -178,7 +172,7 @@ export function ContextSelector({ open, selection, startPreview = false, onCance
               <button type="button" className="text-xs text-primary" onClick={() => setPreview(true)}>查看</button>
             </label>
 
-            {settings.modules.materials && <div>
+            <div>
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="text-sm font-medium">素材故事</h3>
                 <span className="text-xs text-muted-foreground tabular-nums">
@@ -236,7 +230,7 @@ export function ContextSelector({ open, selection, startPreview = false, onCance
                   ))
                 )}
               </div>
-            </div>}
+            </div>
             {estimate?.exceeds && (
               <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700">
                 <p>上下文内容超限 · 预计 {estimate.totalChars} 字／上限 {estimate.limitChars} 字</p>

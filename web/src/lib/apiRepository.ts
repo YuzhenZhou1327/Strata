@@ -10,10 +10,9 @@ import type {
 import type { Repository } from './repository'
 
 /**
- * M2：Repository 的 API 实现（Hono 后端 + Postgres），替换内存实现。
- * M5 起 AI 配置也从后端只读获取，浏览器不保存模型 Key。
+ * 公开 Demo 的数据访问实现。所有请求均由浏览器内 fake provider 处理。
  */
-export const API_BASE: string = import.meta.env.VITE_API_BASE ?? '/api'
+export const API_BASE = '/api'
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init)

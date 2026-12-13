@@ -1,1 +1,0 @@
-ALTER TABLE "model_budget_days" ADD COLUMN "total_amount" numeric(14, 6) DEFAULT '0' NOT NULL;

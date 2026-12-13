@@ -4,7 +4,7 @@ import './index.css'
 import App from './App.tsx'
 import { installDemoApi } from './demo/demoApi'
 
-if (import.meta.env.VITE_DEMO_MODE === 'true') installDemoApi()
+installDemoApi()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

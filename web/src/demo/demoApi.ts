@@ -13,7 +13,8 @@ function loadState(): DemoState {
     if (!stored) return createDemoState()
     const parsed = JSON.parse(stored) as DemoState
     if (!Array.isArray(parsed.jobs) || !Array.isArray(parsed.materials) || !Array.isArray(parsed.conversations)) return createDemoState()
-    return { ...createDemoState(), ...parsed }
+    const fresh = createDemoState()
+    return { ...fresh, ...parsed, preferences: { ...fresh.preferences, ...parsed.preferences } }
   } catch {
     return createDemoState()
   }
@@ -172,19 +173,6 @@ async function handle(request: Request): Promise<Response> {
   const url = new URL(request.url)
   const path = url.pathname.slice(4)
   const method = request.method
-  if (path === '/export' && method === 'GET') {
-    const payload = {
-      format: 'strata-export', version: 1, exportedAt: now(),
-      data: {
-        jobs: state.jobs,
-        feedback_events: state.jobs.flatMap((job) => job.feedbackEvents.map((event) => ({ ...event, jobId: job.id }))),
-        preferences: [state.preferences], materials: state.materials, interview_questions: state.questions,
-        inspirations: state.inspirations, conversations: state.conversations, resume_strategy_reports: state.reports,
-      },
-    }
-    const date = new Date().toISOString().slice(0, 10).replaceAll('-', '')
-    return new Response(JSON.stringify(payload, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="strata-export-${date}.json"` } })
-  }
   if (path === '/jobs' && method === 'GET') {
     const status = url.searchParams.get('status')
     const sort = url.searchParams.get('sort') ?? 'score'

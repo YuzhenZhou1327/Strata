@@ -13,9 +13,9 @@ function formatSalary(job: JobWithStatus): string {
 interface JobRowProps {
   job: JobWithStatus
   onFeedback: (jobId: string, action: FeedbackAction, reason: string | null, comment: string) => void
-  /** M4 飞书深链：?focus=<id> 时默认展开详情 */
+  /** 深链：?focus=<id> 时默认展开详情 */
   defaultExpanded?: boolean
-  /** M4 飞书深链：?action=xxx 时自动打开对应反馈弹窗 */
+  /** 深链：?action=xxx 时自动打开对应反馈弹窗 */
   initialAction?: FeedbackAction | null
 }
 

@@ -99,6 +99,9 @@ export default function JobsPage() {
     if (!open && searchParams.has('pref')) { const next = new URLSearchParams(searchParams); next.delete('pref'); setSearchParams(next, { replace: true }) }
   }
   const closeDetails = () => { setSelectedJob(null); if (focusId) setSearchParams({}, { replace: true }) }
+  const filtersActive = Boolean(query || city !== 'all' || range !== 'all')
+  const filteredOut = filtersActive && tabJobs.length > 0 && visibleJobs.length === 0
+  const clearFilters = () => { setQuery(''); setCity('all'); setRange('all') }
 
   if (reportId) return <ReportDetail reportId={reportId} onBack={() => { setReportId(null); requestAnimationFrame(() => window.scrollTo({ top: returnScroll.current })) }} onAdjust={() => { setReportId(null); setBasisSignal((value) => value + 1) }} />
 
@@ -109,17 +112,24 @@ export default function JobsPage() {
       </Tabs>
       <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
         <div className="relative min-w-48 flex-1"><Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="搜索岗位" className="border-0 bg-muted/60 pl-8 shadow-none" placeholder="搜索岗位或公司" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-        <Select value={city} onValueChange={(value) => { if (value) setCity(value) }}><SelectTrigger className="w-32"><SelectValue>{(value: string) => value === 'all' ? '全部城市' : value}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部城市</SelectItem>{cities.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select>
-        <Select value={range} onValueChange={(value) => setRange(value as TimeRange)}><SelectTrigger className="w-32"><SelectValue>{(value: string) => ({ all: '全部时间', '7': '近 7 天', '30': '近 30 天', '90': '近 90 天' } as Record<string, string>)[value]}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部时间</SelectItem><SelectItem value="7">近 7 天</SelectItem><SelectItem value="30">近 30 天</SelectItem><SelectItem value="90">近 90 天</SelectItem></SelectContent></Select>
+        <Select value={city} onValueChange={(value) => { if (value) setCity(value) }}><SelectTrigger aria-label="城市筛选" className="w-32"><SelectValue>{(value: string) => value === 'all' ? '全部城市' : value}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部城市</SelectItem>{cities.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select>
+        <Select value={range} onValueChange={(value) => setRange(value as TimeRange)}><SelectTrigger aria-label="时间筛选" className="w-32"><SelectValue>{(value: string) => ({ all: '全部时间', '7': '近 7 天', '30': '近 30 天', '90': '近 90 天' } as Record<string, string>)[value]}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部时间</SelectItem><SelectItem value="7">近 7 天</SelectItem><SelectItem value="30">近 30 天</SelectItem><SelectItem value="90">近 90 天</SelectItem></SelectContent></Select>
         <div className="flex items-center gap-1 text-sm">{([{ value: 'score', label: '按匹配分' }, { value: 'time', label: '按时间' }] as const).map((item) => <button key={item.value} type="button" onClick={() => setSort(item.value)} className={`rounded-md px-2 py-1 ${sort === item.value ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{item.label}</button>)}</div>
+        {filtersActive && <button type="button" className="rounded-md px-2 py-1 text-xs text-primary hover:bg-accent" onClick={clearFilters}>清除筛选 ×</button>}
         <Button variant="outline" onClick={() => setDrawerOpen(true)}><Settings2 />推荐设置</Button>
       </div>
       {tab === 'interested' && <ReportCard refreshKey={jobs.map((job) => `${job.id}:${job.status}:${job.collectedAt}`).join('|')} basisSignal={basisSignal} onOpenReport={(id) => { returnScroll.current = window.scrollY; setReportId(id) }} />}
-      {!desktop && focusId && selectedJob && <div className="rounded-lg border-2 border-primary/40 bg-card"><div className="px-4 pt-2 text-xs text-muted-foreground">从飞书推送定位到此岗位</div><JobRow job={selectedJob} onFeedback={handleFeedback} defaultExpanded initialAction={focusAction} /></div>}
+      {!desktop && focusId && selectedJob && <div className="rounded-lg border-2 border-primary/40 bg-card"><div className="px-4 pt-2 text-xs text-muted-foreground">已定位到此岗位</div><JobRow job={selectedJob} onFeedback={handleFeedback} defaultExpanded initialAction={focusAction} /></div>}
       <div className={desktop ? 'grid grid-cols-[minmax(0,1fr)_380px] items-start gap-4' : ''}>
         <div>
           <div className="mb-2 text-right text-xs text-muted-foreground tabular-nums">当前显示 {visibleJobs.length} 条</div>
-          {visibleJobs.length === 0 ? (!loaded ? <p className="py-16 text-center text-sm text-muted-foreground">加载中…</p> : <EmptyState icon={Inbox} title={query || city !== 'all' || range !== 'all' ? '没有符合筛选条件的岗位' : `没有「${tabs.find((item) => item.value === tab)?.label}」`} description={tab === 'recommended' ? '调整推荐设置，或稍后等待下一次岗位采集。' : '清除筛选或切换其他状态查看。'} actionLabel={tab === 'recommended' ? '打开推荐设置' : '查看推荐岗位'} onAction={() => tab === 'recommended' ? setDrawerOpen(true) : setTab('recommended')} />) : (
+          {visibleJobs.length === 0 ? (!loaded ? <p className="py-16 text-center text-sm text-muted-foreground">加载中…</p> : <EmptyState
+            icon={Inbox}
+            title={filteredOut ? '当前筛选条件下没有匹配岗位' : filtersActive ? '没有符合筛选条件的岗位' : `没有「${tabs.find((item) => item.value === tab)?.label}」`}
+            description={filteredOut ? '清除筛选后可恢复当前分组中的岗位。' : tab === 'recommended' ? '调整推荐设置，或稍后等待下一次岗位采集。' : '清除筛选或切换其他状态查看。'}
+            actionLabel={filteredOut ? '清除筛选' : tab === 'recommended' ? '打开推荐设置' : '查看推荐岗位'}
+            onAction={() => filteredOut ? clearFilters() : tab === 'recommended' ? setDrawerOpen(true) : setTab('recommended')}
+          />) : (
             <div className="rounded-lg border bg-card">{visibleJobs.map((job) => desktop ? <JobListItem key={job.id} job={job} selected={selectedJob?.id === job.id} dimmed={heldFrom.has(job.id)} onSelect={() => setSelectedJob(job)} /> : <JobRow key={job.id} job={job} onFeedback={handleFeedback} />)}</div>
           )}
         </div>

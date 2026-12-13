@@ -20,7 +20,7 @@ function formatTime(value: string) {
   return value.slice(0, 16).replace('T', ' ')
 }
 
-export default function AISettingsPage() {
+export default function HistoryPage() {
   const [conversations, setConversations] = useState<AIConversation[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)

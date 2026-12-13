@@ -22,4 +22,7 @@ test('瞬时筛选只匹配标题公司、城市与采集时间', () => {
   assert.deepEqual(filterJobs(rows, { query: 'AI', city: 'all', range: 'all' }).map((row) => row.id), ['1'])
   assert.deepEqual(filterJobs(rows, { query: '远端', city: '远程', range: 'all' }).map((row) => row.id), ['2'])
   assert.deepEqual(filterJobs(rows, { query: '', city: 'all', range: '30' }, new Date('2026-12-12T00:00:00Z')).map((row) => row.id), ['1'])
+  const older = [rows[1]]
+  assert.deepEqual(filterJobs(older, { query: '', city: 'all', range: '7' }, new Date('2026-12-12T00:00:00Z')), [])
+  assert.deepEqual(filterJobs(older, { query: '', city: 'all', range: 'all' }, new Date('2026-12-12T00:00:00Z')).map((row) => row.id), ['2'])
 })
