@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Inbox, Search, Settings2 } from 'lucide-react'
 import { EmptyState } from '@/components/EmptyState'
+import { CollectionControl } from '@/components/CollectionControl'
 import { JobDetailsPanel } from '@/components/JobDetailsPanel'
 import { JobListItem } from '@/components/JobListItem'
 import { JobRow } from '@/components/JobRow'
@@ -116,6 +117,7 @@ export default function JobsPage() {
         <Select value={range} onValueChange={(value) => setRange(value as TimeRange)}><SelectTrigger aria-label="时间筛选" className="w-32"><SelectValue>{(value: string) => ({ all: '全部时间', '7': '近 7 天', '30': '近 30 天', '90': '近 90 天' } as Record<string, string>)[value]}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部时间</SelectItem><SelectItem value="7">近 7 天</SelectItem><SelectItem value="30">近 30 天</SelectItem><SelectItem value="90">近 90 天</SelectItem></SelectContent></Select>
         <div className="flex items-center gap-1 text-sm">{([{ value: 'score', label: '按匹配分' }, { value: 'time', label: '按时间' }] as const).map((item) => <button key={item.value} type="button" onClick={() => setSort(item.value)} className={`rounded-md px-2 py-1 ${sort === item.value ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{item.label}</button>)}</div>
         {filtersActive && <button type="button" className="rounded-md px-2 py-1 text-xs text-primary hover:bg-accent" onClick={clearFilters}>清除筛选 ×</button>}
+        <CollectionControl onCompleted={reload} />
         <Button variant="outline" onClick={() => setDrawerOpen(true)}><Settings2 />推荐设置</Button>
       </div>
       {tab === 'interested' && <ReportCard refreshKey={jobs.map((job) => `${job.id}:${job.status}:${job.collectedAt}`).join('|')} basisSignal={basisSignal} onOpenReport={(id) => { returnScroll.current = window.scrollY; setReportId(id) }} />}

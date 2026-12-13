@@ -24,6 +24,19 @@ from ..ratelimit import RateLimiter
 
 log = logging.getLogger("official")
 
+
+class SourceError(RuntimeError):
+    pass
+
+
+class SourceFetchError(SourceError):
+    pass
+
+
+class SourceUnsupportedError(SourceError):
+    pass
+
+
 UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -95,10 +108,10 @@ def feishu_hire_api(
             data = (resp.json() or {}).get("data") or {}
         except httpx.HTTPError as e:
             log.warning("飞书招聘接口失败 %s：%s", name, e)
-            break
-        except ValueError:
+            raise SourceFetchError(name) from e
+        except ValueError as e:
             log.warning("飞书招聘接口返回非 JSON（疑似拦截页）%s", name)
-            break
+            raise SourceFetchError(name) from e
         posts = data.get("job_post_list") or []
         total = data.get("count") or 0
         log.info("%s：第 %d 页 %d 条（在招共 %d）", name, page + 1, len(posts), total)
@@ -183,10 +196,10 @@ def tencent_api(
             data = (resp.json() or {}).get("Data") or {}
         except httpx.HTTPError as e:
             log.warning("腾讯接口失败 %s：%s", name, e)
-            break
-        except ValueError:
+            raise SourceFetchError(name) from e
+        except ValueError as e:
             log.warning("腾讯接口返回非 JSON（疑似拦截页）%s", name)
-            break
+            raise SourceFetchError(name) from e
         posts = data.get("Posts") or []
         total = data.get("Count") or 0
         log.info("%s：第 %d 页 %d 条（在招共 %d）", name, page, len(posts), total)
@@ -276,13 +289,13 @@ def bilibili_api(
             payload = resp.json() or {}
         except httpx.HTTPError as e:
             log.warning("B 站接口失败 %s：%s", name, e)
-            break
-        except ValueError:
+            raise SourceFetchError(name) from e
+        except ValueError as e:
             log.warning("B 站接口返回非 JSON（疑似拦截页）%s", name)
-            break
+            raise SourceFetchError(name) from e
         if payload.get("code") != 0:
             log.warning("B 站接口返回错误 %s：%s", name, payload.get("message"))
-            break
+            raise SourceFetchError(name)
         data = payload.get("data") or {}
         posts = data.get("list") or []
         total = data.get("total") or 0
@@ -353,10 +366,10 @@ def greenhouse_api(
         posts = (resp.json() or {}).get("jobs") or []
     except httpx.HTTPError as e:
         log.warning("Greenhouse 接口失败 %s：%s", name, e)
-        return []
+        raise SourceFetchError(name)
     except ValueError:
         log.warning("Greenhouse 接口返回非 JSON（疑似拦截页）%s", name)
-        return []
+        raise SourceFetchError(name)
     log.info("%s：获取岗位 %d 条", name, len(posts))
     return [_map_greenhouse_post(name, p) for p in posts]
 
@@ -398,10 +411,10 @@ def ashby_api(
         posts = (resp.json() or {}).get("jobs") or []
     except httpx.HTTPError as e:
         log.warning("Ashby 接口失败 %s：%s", name, e)
-        return []
+        raise SourceFetchError(name)
     except ValueError:
         log.warning("Ashby 接口返回非 JSON（疑似拦截页）%s", name)
-        return []
+        raise SourceFetchError(name)
     log.info("%s：获取岗位 %d 条", name, len(posts))
     return [_map_ashby_post(name, p) for p in posts]
 
@@ -440,7 +453,7 @@ def zknow_parser(
         resp.raise_for_status()
     except httpx.HTTPError as e:
         log.warning("抓取失败 %s：%s", url, e)
-        return []
+        raise SourceFetchError(name)
     jobs: list[dict] = []
     blocks = re.findall(
         r'<div class="tit[^"]*">([\s\S]*?)</div>\s*<div class="txt"[^>]*>([\s\S]*?)(?=<div class="tit|<div class="list|$)',
@@ -506,11 +519,11 @@ def alibaba_api(
         client.get(f"{base}/off-campus/position-list", headers={"User-Agent": UA})
     except httpx.HTTPError as e:
         log.warning("阿里列表页失败 %s：%s", name, e)
-        return []
+        raise SourceFetchError(name)
     csrf = client.cookies.get("XSRF-TOKEN") or ""
     if not csrf:
         log.warning("阿里 XSRF-TOKEN 未取得 %s", name)
-        return []
+        raise SourceFetchError(name)
     url = f"{base}/position/search"
     headers = {
         "content-type": "application/json",
@@ -542,13 +555,13 @@ def alibaba_api(
             payload = resp.json() or {}
         except httpx.HTTPError as e:
             log.warning("阿里接口失败 %s：%s", name, e)
-            break
-        except ValueError:
+            raise SourceFetchError(name) from e
+        except ValueError as e:
             log.warning("阿里接口返回非 JSON（疑似拦截页）%s", name)
-            break
+            raise SourceFetchError(name) from e
         if not payload.get("success"):
             log.warning("阿里接口返回错误 %s：%s", name, payload.get("errorMsg"))
-            break
+            raise SourceFetchError(name)
         content = payload.get("content") or {}
         posts = content.get("datas") or []
         total = content.get("totalCount") or 0
@@ -603,7 +616,7 @@ def skip_spa(
         company["name"],
         company.get("career_url"),
     )
-    return []
+    raise SourceUnsupportedError("动态页面或签名接口需要专用解析器")
 
 
 # ---------- v1 静态抓取兜底（未注册域名） ----------
@@ -666,11 +679,11 @@ def static_extract(
         resp.raise_for_status()
     except httpx.HTTPError as e:
         log.warning("抓取失败 %s：%s", url, e)
-        return []
+        raise SourceFetchError(name) from e
 
     if looks_js_rendered(resp.text):
         log.info("跳过（JS 渲染页）：%s（%s）", name, url)
-        return []
+        raise SourceUnsupportedError("动态页面需要专用解析器")
 
     extractor = LinkExtractor(str(resp.url))
     extractor.feed(resp.text)
@@ -741,12 +754,20 @@ def monitor_company(
     company: dict,
     prefs: dict,
     limiter: RateLimiter,
-) -> list[dict]:
-    url = company.get("career_url") or ""
-    if not url:
-        log.info("跳过（未配置 career_url）：%s", company["name"])
-        return []
-    adapter = ADAPTERS.get(urlparse(url).netloc)
-    if adapter is not None:
-        return adapter(client, company, prefs, limiter)
-    return static_extract(client, company, prefs, limiter)
+) -> dict:
+    name = company["name"]
+    result = {"name": name, "status": "empty", "jobs": [], "error": None}
+    try:
+        url = company.get("career_url") or ""
+        if not url:
+            result.update(status="config_error", error="未配置 career_url")
+            return result
+        adapter = ADAPTERS.get(urlparse(url).netloc)
+        jobs = adapter(client, company, prefs, limiter) if adapter is not None else static_extract(client, company, prefs, limiter)
+        result.update(status="success" if jobs else "empty", jobs=jobs)
+    except SourceUnsupportedError as error:
+        result.update(status="unsupported", error=str(error))
+    except (SourceError, httpx.HTTPError, ValueError) as error:
+        log.warning("来源失败 %s：%s", name, error)
+        result.update(status="failed", error="请求失败或响应无法解析")
+    return result

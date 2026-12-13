@@ -56,3 +56,9 @@ def fetch_existing_job_urls() -> set[str]:
         for j in resp.json()
         if j.get("sourceUrl") and j.get("description")
     }
+
+
+def request_scoring() -> dict:
+    response = httpx.post(f"{API_BASE}/internal/score", json={"async": True}, timeout=30)
+    response.raise_for_status()
+    return response.json()

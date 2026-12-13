@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
+import { SourceGuide } from '@/components/SourceGuide'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -90,7 +91,7 @@ export function PreferencesDrawer({ open, onOpenChange }: { open: boolean; onOpe
     <>
       <Sheet open={open} onOpenChange={(next) => { if (!next) requestClose(); else onOpenChange(true) }}>
         <SheetContent className="w-full max-w-[480px]">
-          <SheetHeader><SheetTitle>推荐设置</SheetTitle><SheetDescription>持久化偏好会影响后续筛选、评分与推送。</SheetDescription></SheetHeader>
+          <SheetHeader><SheetTitle>推荐设置</SheetTitle><SheetDescription>持久化偏好会影响后续筛选、评分与采集。</SheetDescription></SheetHeader>
           {!form ? <p className="p-4 text-sm text-muted-foreground">加载中…</p> : (
             <div className="flex-1 space-y-5 overflow-y-auto p-4">
               <section className="space-y-2"><div className="flex items-center justify-between"><Label>个人背景</Label><span className="text-xs text-muted-foreground">{form.backgroundText?.trim().length ?? 0} / 建议 300–500 字</span></div><Textarea className="min-h-36" value={form.backgroundText ?? ''} onChange={(event) => update({ backgroundText: event.target.value })} placeholder="教育背景、核心经历与量化成果、求职方向与偏好。" /></section>
@@ -99,6 +100,7 @@ export function PreferencesDrawer({ open, onOpenChange }: { open: boolean; onOpe
               <ChipInput label="包含关键词" values={form.keywordsInclude} onChange={(keywordsInclude) => update({ keywordsInclude })} placeholder="回车添加" />
               <ChipInput label="排除关键词" values={form.keywordsExclude} onChange={(keywordsExclude) => update({ keywordsExclude })} placeholder="回车添加" />
               <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label>目标行业</Label><Input value={industries} onChange={(event) => { setIndustries(event.target.value); setSaved(false) }} placeholder="逗号分隔" /></div><div className="space-y-2"><Label>目标职能</Label><Input value={roles} onChange={(event) => { setRoles(event.target.value); setSaved(false) }} placeholder="逗号分隔" /></div></div>
+              <SourceGuide />
               <section className="rounded-lg border bg-muted/40 p-3"><h3 className="text-sm font-medium">推荐规则权重</h3><p className="mt-2 text-xs text-muted-foreground">LLM 主导匹配分 · 规则分降级 · 反馈调整</p><p className="mt-2 text-xs leading-relaxed text-muted-foreground">权重由『学习建议』根据你的反馈数据提案调整，确认后生效</p><Button className="mt-3" size="sm" variant="outline" disabled>学习建议 · 规划中</Button></section>
               {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
             </div>

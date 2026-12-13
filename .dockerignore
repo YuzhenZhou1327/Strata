@@ -1,0 +1,12 @@
+node_modules
+web/dist
+.env
+.env.*
+!.env.example
+backups
+uploads
+ops/logs
+collector/config.local.yaml
+**/__pycache__
+*.pyc
+.git

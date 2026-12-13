@@ -33,6 +33,10 @@ with sync_playwright() as p:
     assert "pref=open" in page.url
     drawer = page.get_by_role("dialog", name="推荐设置")
     drawer.wait_for()
+    drawer.get_by_text("岗位来源", exact=True).click()
+    assert drawer.get_by_text("collector/config.local.yaml", exact=False).count() == 1
+    assert drawer.get_by_text("ADAPTERS", exact=False).count() == 1
+    assert drawer.get_by_text("max_pages_per_keyword", exact=False).count() >= 1
     drawer.get_by_role("button", name="北京", exact=True).click()
     include = drawer.locator("input[placeholder='回车添加']").first
     include.fill("验收关键词")
@@ -56,6 +60,12 @@ with sync_playwright() as p:
     page.goto(f"{BASE}/jobs", wait_until="networkidle")
     for label in ["推荐岗位", "感兴趣", "已投递", "不合适"]:
         assert page.get_by_role("tab", name=label, exact=False).count() == 1
+    page.get_by_role("button", name="获取最新岗位", exact=True).click()
+    page.get_by_text("模拟采集完成，新增 1 个岗位", exact=False).wait_for()
+    page.get_by_text("AI Native 产品经理（模拟采集）", exact=True).wait_for()
+    page.get_by_role("button", name="获取最新岗位", exact=True).click()
+    page.get_by_text("模拟采集完成，没有新增岗位", exact=False).wait_for()
+    coverage.append("demo collection, list refresh and stable duplicate result")
     search = page.get_by_role("textbox", name="搜索岗位")
     search.fill("北辰")
     assert page.get_by_text("AI 产品经理（Agent 评测）", exact=True).count() == 1

@@ -1,10 +1,12 @@
 import { createDemoState, DEMO_IDS, type DemoState } from './data'
 import type { AIContextSelection, AISaveTargetType, Material } from '@/types'
 import type { ReportRow, ReportState } from '@/lib/reportApi'
+import type { CollectionRun } from '@/lib/collectionApi'
 
 const STORAGE_KEY = 'nextcareer.public-demo.v1'
 const EMPTY_SELECTION: AIContextSelection = { includePreferences: true, resumeId: DEMO_IDS.resume, materialIds: [DEMO_IDS.material], jobIds: [] }
 let state = loadState()
+let latestDemoCollection: CollectionRun | null = null
 let originalFetch: typeof window.fetch
 
 function loadState(): DemoState {
@@ -26,6 +28,7 @@ function persist() {
 
 export function resetDemoState() {
   state = createDemoState()
+  latestDemoCollection = null
   persist()
 }
 
@@ -35,6 +38,28 @@ function json(value: unknown, status = 200) {
 
 function now() {
   return new Date().toISOString()
+}
+
+function simulateCollection(): CollectionRun {
+  const id = '10000000-0000-4000-8000-000000000006'
+  const exists = state.jobs.some((job) => job.id === id)
+  if (!exists) {
+    const timestamp = now()
+    state.jobs.unshift({
+      id, title: 'AI Native 产品经理（模拟采集）', company: '虚构新川科技', location: '上海', salaryMin: 30000, salaryMax: 46000, currency: 'CNY', source: 'demo', sourceUrl: 'https://demo.invalid/jobs/simulated-collection', description: '虚构岗位：由公开 Demo 的模拟采集按钮添加，不对应真实招聘信息。', postedAt: timestamp.slice(0, 10), collectedAt: timestamp, dedupKey: 'demo-simulated-collection', llmEval: null, status: 'new', feedbackEvents: [],
+      score: { final: 86, llm: 86, rule: 86, ruleDims: { role: 30, salary: 20, company: 20, freshness: 10, experience: 20 }, usedFallback: false, feedback: { total: 0, items: [] }, ruleFacts: ['虚构模拟采集'], llmReasons: ['虚构评分，仅用于演示'], llmHighlight: '模拟采集不会请求真实网站或模型' },
+    })
+    persist()
+  }
+  latestDemoCollection = {
+    id: crypto.randomUUID(), status: 'completed', demo: true, inserted: exists ? 0 : 1, skipped: exists ? 1 : 0, updated: 0, filtered: 0,
+    sources: [
+      { name: '猎聘', kind: 'liepin', status: 'success', extracted: exists ? 0 : 1, inserted: exists ? 0 : 1, skipped: exists ? 1 : 0, error: null },
+      { name: '企业官网', kind: 'official', status: 'empty', extracted: 0, error: null },
+    ],
+    scoring: { status: 'skipped' }, error: null,
+  }
+  return latestDemoCollection
 }
 
 async function body<T>(request: Request): Promise<T> {
@@ -186,6 +211,8 @@ async function handle(request: Request): Promise<Response> {
     const date = new Date().toISOString().slice(0, 10).replaceAll('-', '')
     return new Response(JSON.stringify(payload, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="strata-export-${date}.json"` } })
   }
+  if (path === '/collection/runs' && method === 'POST') return json(simulateCollection(), 202)
+  if (path === '/collection/runs/latest' && method === 'GET') return latestDemoCollection ? json(latestDemoCollection) : json({ error: '尚无采集任务' }, 404)
   if (path === '/jobs' && method === 'GET') {
     const status = url.searchParams.get('status')
     const sort = url.searchParams.get('sort') ?? 'score'

@@ -5,6 +5,7 @@ import { Hono } from 'hono'
 import { db } from './db'
 import { attachmentsRoute } from './routes/attachments'
 import { aiRoute } from './routes/ai'
+import { collectionRoute } from './routes/collection'
 import { internalRoute } from './routes/internal'
 import { inspirationsRoute } from './routes/inspirations'
 import { jobsRoute } from './routes/jobs'
@@ -24,6 +25,7 @@ app.onError((err, c) => {
 app.get('/api/health', (c) => c.json({ ok: true }))
 
 app.route('/api/jobs', jobsRoute)
+app.route('/api/collection', collectionRoute)
 app.route('/api/inspirations', inspirationsRoute)
 app.route('/api/materials', materialsRoute)
 app.route('/api/materials', attachmentsRoute)

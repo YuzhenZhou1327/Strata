@@ -23,7 +23,7 @@ dist-ssr
 *.sln
 *.sw?
 
-# Environment
+collector/config.local.yaml
 .env*
 !.env.example
 
