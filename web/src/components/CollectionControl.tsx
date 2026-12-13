@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getCollection, getLatestCollection, startCollection, type CollectionRun, type CollectionSource } from '@/lib/collectionApi'
@@ -19,7 +19,7 @@ function summary(run: CollectionRun): string {
   return `${prefix}${failed ? `，${failed} 个来源未完成` : ''}${scoring}`
 }
 
-export function CollectionControl({ onCompleted }: { onCompleted: () => void | Promise<void> }) {
+export function CollectionControl({ onCompleted, settings, children }: { settings: ReactNode; children: ReactNode; onCompleted: () => void | Promise<void> }) {
   const [run, setRun] = useState<CollectionRun | null>(null)
   const [error, setError] = useState<string | null>(null)
   const active = useRef(false)
@@ -70,7 +70,11 @@ export function CollectionControl({ onCompleted }: { onCompleted: () => void | P
   const sources = run?.sources ?? []
   return (
     <>
-      <Button variant="outline" onClick={() => void start()} disabled={run?.status === 'running'}><RefreshCw className={run?.status === 'running' ? 'animate-spin' : ''} />{run?.status === 'running' ? '采集中…' : '获取最新岗位'}</Button>
+      <div className="ml-auto flex shrink-0 items-center gap-2">
+        {settings}
+        <Button variant="default" onClick={() => void start()} disabled={run?.status === 'running'}><RefreshCw className={run?.status === 'running' ? 'animate-spin' : ''} />{run?.status === 'running' ? '采集中…' : '获取最新岗位'}</Button>
+      </div>
+      {children}
       {(run || error) && <div className="w-full px-1 text-xs text-muted-foreground" role="status">
         {error ?? (run ? summary(run) : '')}
         {run && run.status !== 'running' && sources.length > 0 && <details className="mt-1"><summary className="inline-flex cursor-pointer text-primary">查看详情</summary><ul className="mt-2 space-y-1 rounded-md border bg-muted/30 p-3">{sources.map((source, index) => <li key={`${source.kind}-${source.name}-${index}`}><span className="font-medium">{source.name}</span> · {sourceStatus[source.status]} · 命中 {source.extracted ?? 0}{source.inserted !== undefined ? ` · 新增 ${source.inserted}` : ''}{source.error ? ` · ${source.error}` : ''}</li>)}</ul></details>}

@@ -23,20 +23,10 @@ const tabs: { value: JobsTab; label: string }[] = [
   { value: 'applied', label: '已投递' }, { value: 'pass', label: '不合适' },
 ]
 
-function useDesktop() {
-  const [desktop, setDesktop] = useState(() => window.matchMedia('(min-width: 1024px)').matches)
-  useEffect(() => {
-    const media = window.matchMedia('(min-width: 1024px)')
-    const update = () => setDesktop(media.matches)
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [])
-  return desktop
-}
-
 export default function JobsPage() {
   const repo = useRepository()
-  const desktop = useDesktop()
+  const [content, setContent] = useState<HTMLDivElement | null>(null)
+  const [desktop, setDesktop] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const [tab, setTab] = useState<JobsTab>('recommended')
   const [sort, setSort] = useState<'score' | 'time'>('score')
@@ -55,6 +45,20 @@ export default function JobsPage() {
   const preserveOrderRef = useRef(false)
   const focusId = searchParams.get('focus')
   const focusAction = searchParams.get('action') as FeedbackAction | null
+
+  useEffect(() => {
+    if (!content) return
+    const media = window.matchMedia('(min-width: 1024px)')
+    const update = () => setDesktop(media.matches && content.clientWidth >= 560)
+    const observer = new ResizeObserver(update)
+    observer.observe(content)
+    media.addEventListener('change', update)
+    update()
+    return () => {
+      observer.disconnect()
+      media.removeEventListener('change', update)
+    }
+  }, [content])
 
   const reload = useCallback(async () => {
     const requestId = ++requestSequence.current
@@ -107,28 +111,30 @@ export default function JobsPage() {
   if (reportId) return <ReportDetail reportId={reportId} onBack={() => { setReportId(null); requestAnimationFrame(() => window.scrollTo({ top: returnScroll.current })) }} onAdjust={() => { setReportId(null); setBasisSignal((value) => value + 1) }} />
 
   return (
-    <div className="space-y-4">
-      <Tabs value={tab} onValueChange={(value) => { setTab(value as JobsTab); setSelectedJob(null) }}>
-        <TabsList className="h-auto flex-wrap">{tabs.map((item) => <TabsTrigger key={item.value} value={item.value}>{item.label}<span className="ml-1 text-xs tabular-nums">{counts[item.value] ?? 0}</span></TabsTrigger>)}</TabsList>
-      </Tabs>
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
-        <div className="relative min-w-48 flex-1"><Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="搜索岗位" className="border-0 bg-muted/60 pl-8 shadow-none" placeholder="搜索岗位或公司" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
-        <Select value={city} onValueChange={(value) => { if (value) setCity(value) }}><SelectTrigger aria-label="城市筛选" className="w-32"><SelectValue>{(value: string) => value === 'all' ? '全部城市' : value}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部城市</SelectItem>{cities.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select>
-        <Select value={range} onValueChange={(value) => setRange(value as TimeRange)}><SelectTrigger aria-label="时间筛选" className="w-32"><SelectValue>{(value: string) => ({ all: '全部时间', '7': '近 7 天', '30': '近 30 天', '90': '近 90 天' } as Record<string, string>)[value]}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部时间</SelectItem><SelectItem value="7">近 7 天</SelectItem><SelectItem value="30">近 30 天</SelectItem><SelectItem value="90">近 90 天</SelectItem></SelectContent></Select>
-        <div className="flex items-center gap-1 text-sm">{([{ value: 'score', label: '按匹配分' }, { value: 'time', label: '按时间' }] as const).map((item) => <button key={item.value} type="button" onClick={() => setSort(item.value)} className={`rounded-md px-2 py-1 ${sort === item.value ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{item.label}</button>)}</div>
-        {filtersActive && <button type="button" className="rounded-md px-2 py-1 text-xs text-primary hover:bg-accent" onClick={clearFilters}>清除筛选 ×</button>}
-        <CollectionControl onCompleted={reload} />
-        <Button variant="outline" onClick={() => setDrawerOpen(true)}><Settings2 />推荐设置</Button>
+    <div ref={setContent} className="space-y-4">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-4">
+        <Tabs className="min-w-0" value={tab} onValueChange={(value) => { setTab(value as JobsTab); setSelectedJob(null) }}>
+          <TabsList className="h-auto max-w-full flex-wrap">{tabs.map((item) => <TabsTrigger className="max-sm:gap-1 max-sm:px-1.5 max-sm:text-xs" key={item.value} value={item.value}>{item.label}<span className="text-xs tabular-nums">{counts[item.value] ?? 0}</span></TabsTrigger>)}</TabsList>
+        </Tabs>
+        <CollectionControl onCompleted={reload} settings={<Button variant="outline" onClick={() => setDrawerOpen(true)}><Settings2 />推荐设置</Button>}>
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-card p-2">
+            <div className="relative min-w-0 flex-[1_1_9rem] max-sm:basis-full"><Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" /><Input aria-label="搜索岗位" className="border-0 bg-muted/60 pl-8 shadow-none" placeholder="搜索岗位或公司" value={query} onChange={(event) => setQuery(event.target.value)} /></div>
+            <Select value={city} onValueChange={(value) => { if (value) setCity(value) }}><SelectTrigger aria-label="城市筛选" className="w-28 sm:w-32"><SelectValue>{(value: string) => value === 'all' ? '全部城市' : value}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部城市</SelectItem>{cities.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectContent></Select>
+            <Select value={range} onValueChange={(value) => setRange(value as TimeRange)}><SelectTrigger aria-label="时间筛选" className="w-28 sm:w-32"><SelectValue>{(value: string) => ({ all: '全部时间', '7': '近 7 天', '30': '近 30 天', '90': '近 90 天' } as Record<string, string>)[value]}</SelectValue></SelectTrigger><SelectContent><SelectItem value="all">全部时间</SelectItem><SelectItem value="7">近 7 天</SelectItem><SelectItem value="30">近 30 天</SelectItem><SelectItem value="90">近 90 天</SelectItem></SelectContent></Select>
+            <div className="flex items-center gap-1 text-sm">{([{ value: 'score', label: '按匹配分' }, { value: 'time', label: '按时间' }] as const).map((item) => <button key={item.value} type="button" aria-pressed={sort === item.value} onClick={() => setSort(item.value)} className={`rounded-md px-2 py-1 ${sort === item.value ? 'bg-accent font-medium text-accent-foreground' : 'text-muted-foreground hover:bg-muted'}`}>{item.label}</button>)}</div>
+            {filtersActive && <button type="button" className="rounded-md px-2 py-1 text-xs text-primary hover:bg-accent" onClick={clearFilters}>清除筛选 ×</button>}
+          </div>
+        </CollectionControl>
       </div>
       {tab === 'interested' && <ReportCard refreshKey={jobs.map((job) => `${job.id}:${job.status}:${job.collectedAt}`).join('|')} basisSignal={basisSignal} onOpenReport={(id) => { returnScroll.current = window.scrollY; setReportId(id) }} />}
       {!desktop && focusId && selectedJob && <div className="rounded-lg border-2 border-primary/40 bg-card"><div className="px-4 pt-2 text-xs text-muted-foreground">已定位到此岗位</div><JobRow job={selectedJob} onFeedback={handleFeedback} defaultExpanded initialAction={focusAction} /></div>}
-      <div className={desktop ? 'grid grid-cols-[minmax(0,1fr)_380px] items-start gap-4' : ''}>
+      <div className={desktop ? 'grid grid-cols-[minmax(0,1fr)_min(50%,380px)] items-start gap-4' : ''}>
         <div>
           <div className="mb-2 text-right text-xs text-muted-foreground tabular-nums">当前显示 {visibleJobs.length} 条</div>
           {visibleJobs.length === 0 ? (!loaded ? <p className="py-16 text-center text-sm text-muted-foreground">加载中…</p> : <EmptyState
             icon={Inbox}
             title={filteredOut ? '当前筛选条件下没有匹配岗位' : filtersActive ? '没有符合筛选条件的岗位' : `没有「${tabs.find((item) => item.value === tab)?.label}」`}
-            description={filteredOut ? '清除筛选后可恢复当前分组中的岗位。' : tab === 'recommended' ? '调整推荐设置，或稍后等待下一次岗位采集。' : '清除筛选或切换其他状态查看。'}
+            description={filteredOut ? '清除筛选后可恢复当前分组中的岗位。' : tab === 'recommended' ? '调整推荐设置，或点击「获取最新岗位」。' : '清除筛选或切换其他状态查看。'}
             actionLabel={filteredOut ? '清除筛选' : tab === 'recommended' ? '打开推荐设置' : '查看推荐岗位'}
             onAction={() => filteredOut ? clearFilters() : tab === 'recommended' ? setDrawerOpen(true) : setTab('recommended')}
           />) : (

@@ -1,4 +1,5 @@
 import { createDemoState, DEMO_IDS, type DemoState } from './data'
+import { migrateDemoSeed } from './migrateSeed'
 import type { AIContextSelection, AISaveTargetType, Material } from '@/types'
 import type { ReportRow, ReportState } from '@/lib/reportApi'
 import type { CollectionRun } from '@/lib/collectionApi'
@@ -16,7 +17,8 @@ function loadState(): DemoState {
     const parsed = JSON.parse(stored) as DemoState
     if (!Array.isArray(parsed.jobs) || !Array.isArray(parsed.materials) || !Array.isArray(parsed.conversations)) return createDemoState()
     const fresh = createDemoState()
-    return { ...fresh, ...parsed, preferences: { ...fresh.preferences, ...parsed.preferences } }
+    const saved = { ...fresh, ...parsed, attachments: parsed.attachments ?? {}, preferences: { ...fresh.preferences, ...parsed.preferences } }
+    return (parsed.seedVersion ?? 1) === 1 ? migrateDemoSeed(saved, fresh) : saved
   } catch {
     return createDemoState()
   }

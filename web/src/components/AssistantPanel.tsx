@@ -108,7 +108,10 @@ export function AssistantPanel() {
   }, [])
 
   useEffect(() => {
-    const open = () => setCollapsed(false)
+    const open = () => {
+      setCollapsed(false)
+      if (!window.matchMedia('(min-width: 1024px)').matches) setMobileOpen(true)
+    }
     window.addEventListener('nextcareer:open-ai', open)
     return () => window.removeEventListener('nextcareer:open-ai', open)
   }, [])
@@ -362,13 +365,13 @@ export function AssistantPanel() {
 
   return (
     <>
-      <aside className={cn('sticky top-0 hidden h-screen shrink-0 flex-col bg-card transition-[width] duration-200 md:flex', collapsed ? 'w-0' : 'w-96 border-l')}>
+      <aside className={cn('sticky top-0 hidden h-screen shrink-0 flex-col bg-card transition-[width] duration-200 lg:flex', collapsed ? 'w-0' : 'w-96 border-l')}>
         {!collapsed && panel(false)}
       </aside>
-      <Button className="fixed right-4 bottom-4 z-30 md:hidden" size="icon" aria-label="打开 AI 助手" onClick={() => setMobileOpen(true)}>
+      <Button className="fixed right-4 bottom-4 z-30 lg:hidden" size="icon" aria-label="打开 AI 助手" onClick={() => setMobileOpen(true)}>
         <Sparkles />
       </Button>
-      {mobileOpen && <div className="fixed inset-0 z-50 flex flex-col bg-card md:hidden">{panel(true)}</div>}
+      {mobileOpen && <div className="fixed inset-0 z-50 flex flex-col bg-card lg:hidden">{panel(true)}</div>}
       <ContextSelector open={contextOpen} selection={selection} startPreview={contextPreview} onCancel={() => { setContextOpen(false); setContextPreview(false) }} onApply={applyContext} />
       <NewConversationDialog
         open={newConversationOpen}

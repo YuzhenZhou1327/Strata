@@ -51,6 +51,7 @@ import { useRepository } from '@/lib/repository'
 import { cn } from '@/lib/utils'
 import type { AttachmentMeta, Material } from '@/types'
 
+const isDemo = import.meta.env.VITE_DEMO_MODE !== 'false'
 const AVATAR_TONES = [
   'bg-slate-100 text-slate-600',
   'bg-accent text-primary',
@@ -128,6 +129,7 @@ export default function MaterialsPage() {
   const [importDraft, setImportDraft] = useState<ImportDraft | null>(null)
   const [importFile, setImportFile] = useState<File | null>(null)
   const [importError, setImportError] = useState<string | null>(null)
+  const [downloadError, setDownloadError] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<Material | null>(null)
   const [draggingName, setDraggingName] = useState<string | null>(null)
   const [dragOverName, setDragOverName] = useState<string | null>(null)
@@ -192,6 +194,22 @@ export default function MaterialsPage() {
   }, [materials, facet, search, sort])
 
   const selected = materials.find((material) => material.id === selectedId) ?? null
+
+  const downloadDemoAttachment = async (materialId: string, name: string) => {
+    setDownloadError(null)
+    try {
+      const file = await repo.getAttachmentFile(materialId, name)
+      if (!file) throw new Error('附件不存在')
+      const url = URL.createObjectURL(file)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = name
+      anchor.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      setDownloadError(`无法下载 ${name}，请重试。`)
+    }
+  }
 
   const openCreate = () => {
     setEditing(null)
@@ -450,6 +468,7 @@ export default function MaterialsPage() {
                     setSelectedId(material.id)
                     setAttachmentStatus('idle')
                     setImportError(null)
+                    setDownloadError(null)
                   }}
                   aria-label={`查看故事：${material.title}`}
                 >
@@ -685,7 +704,8 @@ export default function MaterialsPage() {
                             variant="ghost"
                             size="icon-sm"
                             aria-label={`下载 ${attachment.name}`}
-                            render={<a href={attachmentHref(selected.id, attachment.name)} />}
+                            render={isDemo ? undefined : <a href={attachmentHref(selected.id, attachment.name)} />}
+                            onClick={isDemo ? () => void downloadDemoAttachment(selected.id, attachment.name) : undefined}
                           >
                             <Download />
                           </Button>
@@ -693,6 +713,7 @@ export default function MaterialsPage() {
                       ))
                     )}
                   </div>
+                  {downloadError && <p role="alert" className="mt-2 text-xs text-destructive">{downloadError}</p>}
                   <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                     支持 MD、PPT、PDF 等文件，单文件最大 25 MB。
                     {attachmentStatus === 'saving' && ' 正在保存顺序…'}

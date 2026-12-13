@@ -37,15 +37,15 @@ function Header({ onOpenSettings }: { onOpenSettings: () => void }) {
   const home = defaultHomeFor(settings)
   const current = navItems.find((item) => pathname.startsWith(item.to)) ?? navItems.find((item) => item.to === home) ?? navItems[0]
   return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:gap-3 sm:px-8">
+    <header className="flex h-14 shrink-0 items-center gap-1 border-b bg-background px-2 min-[380px]:gap-2 min-[380px]:px-3 sm:gap-3 sm:px-8">
       <h1 className="shrink-0 whitespace-nowrap text-lg font-semibold">{current?.label ?? 'Strata 跬步'}</h1>
       <span className="hidden text-sm text-muted-foreground sm:inline">{current?.desc ?? '长期职业资产积累与管理工作台'}</span>
       {isDemo && <span className="ml-auto inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md bg-amber-50 px-2 py-1 text-[11px] text-amber-800">
         公开 Demo · 虚构数据
         <button type="button" className="underline underline-offset-2" onClick={() => { resetDemoState(); window.location.reload() }}>重置</button>
       </span>}
-      <button type="button" className={`${isDemo ? 'ml-1' : 'ml-auto'} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground`} onClick={() => window.dispatchEvent(new CustomEvent('nextcareer:open-ai'))}>
-        <Sparkles className="size-3.5" />AI 助手
+      <button type="button" aria-label="AI 助手" className={`${isDemo ? 'ml-1' : 'ml-auto'} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground`} onClick={() => window.dispatchEvent(new CustomEvent('nextcareer:open-ai'))}>
+        <Sparkles className="size-3.5" /><span className="hidden min-[380px]:inline">AI 助手</span>
       </button>
       <button type="button" className="shrink-0 rounded-md p-2 text-muted-foreground hover:bg-muted sm:hidden" aria-label="设置" onClick={onOpenSettings}><Settings className="size-4" /></button>
     </header>

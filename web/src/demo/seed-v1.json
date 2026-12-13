@@ -1,0 +1,408 @@
+{
+  "jobs": [
+    {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "title": "AI 产品经理（Agent 评测）",
+      "company": "北辰智联",
+      "location": "上海",
+      "salaryMin": 30000,
+      "salaryMax": 45000,
+      "currency": "CNY",
+      "source": "demo",
+      "sourceUrl": "https://demo.invalid/jobs/agent-evaluation",
+      "description": "虚构岗位：设计 Agent 任务集、评估工具调用成功率，并与工程团队迭代评测流程。",
+      "postedAt": "2026-11-01",
+      "collectedAt": "2026-11-02T01:00:00Z",
+      "dedupKey": "demo-job-agent-evaluation",
+      "llmEval": null,
+      "status": "new",
+      "feedbackEvents": [],
+      "score": {
+        "final": 92,
+        "llm": 92,
+        "rule": 92,
+        "ruleDims": {
+          "role": 30,
+          "salary": 20,
+          "company": 20,
+          "freshness": 10,
+          "experience": 20
+        },
+        "usedFallback": false,
+        "feedback": {
+          "total": 0,
+          "items": []
+        },
+        "ruleFacts": [
+          "虚构评分",
+          "匹配 Demo 偏好"
+        ],
+        "llmReasons": [
+          "虚构模型评分，仅用于界面演示"
+        ],
+        "llmHighlight": "虚构岗位与 Alex 的 Demo 经历相匹配"
+      }
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000002",
+      "title": "数据产品经理（指标体系）",
+      "company": "云杉智能",
+      "location": "远程",
+      "salaryMin": 28000,
+      "salaryMax": 42000,
+      "currency": "CNY",
+      "source": "demo",
+      "sourceUrl": "https://demo.invalid/jobs/data-metrics",
+      "description": "虚构岗位：梳理业务指标口径，建设评测看板与异常预警机制。",
+      "postedAt": "2026-11-02",
+      "collectedAt": "2026-11-03T01:00:00Z",
+      "dedupKey": "demo-job-data-metrics",
+      "llmEval": null,
+      "status": "interested",
+      "feedbackEvents": [
+        {
+          "id": "10000000-0000-4000-8000-000000000021",
+          "jobId": "10000000-0000-4000-8000-000000000002",
+          "action": "interested",
+          "reason": "职能对口",
+          "comment": null,
+          "createdAt": "2026-11-03T02:00:00Z"
+        }
+      ],
+      "score": {
+        "final": 88,
+        "llm": 88,
+        "rule": 88,
+        "ruleDims": {
+          "role": 30,
+          "salary": 20,
+          "company": 20,
+          "freshness": 10,
+          "experience": 20
+        },
+        "usedFallback": false,
+        "feedback": {
+          "total": 0,
+          "items": []
+        },
+        "ruleFacts": [
+          "虚构评分",
+          "匹配 Demo 偏好"
+        ],
+        "llmReasons": [
+          "虚构模型评分，仅用于界面演示"
+        ],
+        "llmHighlight": "虚构岗位与 Alex 的 Demo 经历相匹配"
+      }
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000003",
+      "title": "内容策略运营",
+      "company": "青禾文化",
+      "location": "北京",
+      "salaryMin": 18000,
+      "salaryMax": 24000,
+      "currency": "CNY",
+      "source": "demo",
+      "sourceUrl": "https://demo.invalid/jobs/content-operations",
+      "description": "虚构岗位：策划内容活动并复盘传播数据。",
+      "postedAt": "2026-10-30",
+      "collectedAt": "2026-11-01T01:00:00Z",
+      "dedupKey": "demo-job-content-operations",
+      "llmEval": null,
+      "status": "pass",
+      "feedbackEvents": [
+        {
+          "id": "10000000-0000-4000-8000-000000000022",
+          "jobId": "10000000-0000-4000-8000-000000000003",
+          "action": "pass",
+          "reason": "职能",
+          "comment": null,
+          "createdAt": "2026-11-01T02:00:00Z"
+        }
+      ],
+      "score": {
+        "final": 46,
+        "llm": 46,
+        "rule": 46,
+        "ruleDims": {
+          "role": 30,
+          "salary": 20,
+          "company": 20,
+          "freshness": 10,
+          "experience": 20
+        },
+        "usedFallback": false,
+        "feedback": {
+          "total": 0,
+          "items": []
+        },
+        "ruleFacts": [
+          "虚构评分",
+          "匹配 Demo 偏好"
+        ],
+        "llmReasons": [
+          "虚构模型评分，仅用于界面演示"
+        ],
+        "llmHighlight": "虚构岗位与 Alex 的 Demo 经历相匹配"
+      }
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000004",
+      "title": "Agent 平台产品经理",
+      "company": "星澜科技",
+      "location": "上海",
+      "salaryMin": 35000,
+      "salaryMax": 50000,
+      "currency": "CNY",
+      "source": "demo",
+      "sourceUrl": "https://demo.invalid/jobs/agent-platform",
+      "description": "虚构岗位：设计任务编排、工具调用与开发者评测能力。",
+      "postedAt": "2026-10-29",
+      "collectedAt": "2026-10-31T01:00:00Z",
+      "dedupKey": "demo-job-agent-platform",
+      "llmEval": null,
+      "status": "applied",
+      "feedbackEvents": [
+        {
+          "id": "10000000-0000-4000-8000-000000000023",
+          "jobId": "10000000-0000-4000-8000-000000000004",
+          "action": "applied",
+          "reason": null,
+          "comment": "虚构投递记录",
+          "createdAt": "2026-10-31T02:00:00Z"
+        }
+      ],
+      "score": {
+        "final": 85,
+        "llm": 85,
+        "rule": 85,
+        "ruleDims": {
+          "role": 30,
+          "salary": 20,
+          "company": 20,
+          "freshness": 10,
+          "experience": 20
+        },
+        "usedFallback": false,
+        "feedback": {
+          "total": 0,
+          "items": []
+        },
+        "ruleFacts": [
+          "虚构评分",
+          "匹配 Demo 偏好"
+        ],
+        "llmReasons": [
+          "虚构模型评分，仅用于界面演示"
+        ],
+        "llmHighlight": "虚构岗位与 Alex 的 Demo 经历相匹配"
+      }
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000005",
+      "title": "商业分析师（增长方向）",
+      "company": "远帆网络",
+      "location": "杭州",
+      "salaryMin": 24000,
+      "salaryMax": 36000,
+      "currency": "CNY",
+      "source": "demo",
+      "sourceUrl": "https://demo.invalid/jobs/growth-analysis",
+      "description": "虚构岗位：分析用户转化漏斗，设计增长实验并验证结果。",
+      "postedAt": "2026-11-03",
+      "collectedAt": "2026-11-04T01:00:00Z",
+      "dedupKey": "demo-job-growth-analysis",
+      "llmEval": null,
+      "status": "new",
+      "feedbackEvents": [],
+      "score": {
+        "final": 67,
+        "llm": 67,
+        "rule": 67,
+        "ruleDims": {
+          "role": 30,
+          "salary": 20,
+          "company": 20,
+          "freshness": 10,
+          "experience": 20
+        },
+        "usedFallback": false,
+        "feedback": {
+          "total": 0,
+          "items": []
+        },
+        "ruleFacts": [
+          "虚构评分",
+          "匹配 Demo 偏好"
+        ],
+        "llmReasons": [
+          "虚构模型评分，仅用于界面演示"
+        ],
+        "llmHighlight": "虚构岗位与 Alex 的 Demo 经历相匹配"
+      }
+    }
+  ],
+  "materials": [
+    {
+      "id": "10000000-0000-4000-8000-000000000101",
+      "project": "虚构 Agent 评测项目",
+      "title": "搭建多模型任务评测框架",
+      "role": "AI 产品经理",
+      "duration": "2025.01–2025.06",
+      "capabilityL1": "AI 产品",
+      "capabilityL2": "Agent 评测",
+      "tags": [
+        "虚构演示",
+        "Agent评测"
+      ],
+      "facets": [
+        "AI 产品",
+        "演示"
+      ],
+      "metrics": "虚构成果：将人工抽检时间缩短 40%",
+      "content": "## 背景\n虚构团队需要比较不同模型在工具调用任务上的稳定性。\n\n## 过程\n设计 30 个虚构任务，统一记录成功率、延迟与人工复核结果，建立每周评测节奏。\n\n## 结果\n形成可复用评测模板，虚构团队抽检时间缩短 40%。",
+      "attachments": [],
+      "others": null,
+      "updatedAt": "2026-11-02T08:00:00Z"
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000102",
+      "project": "虚构指标治理项目",
+      "title": "统一产品健康度指标口径",
+      "role": "数据产品经理",
+      "duration": "2024.06–2024.12",
+      "capabilityL1": "数据分析",
+      "capabilityL2": "指标体系",
+      "tags": [
+        "虚构演示",
+        "指标治理"
+      ],
+      "facets": [
+        "数据产品",
+        "演示"
+      ],
+      "metrics": "虚构成果：将跨团队核对时间缩短一半",
+      "content": "## 背景\n虚构团队对同一产品指标存在多种计算方式。\n\n## 过程\n梳理指标定义、数据来源和负责人，建立统一文档与变更评审。\n\n## 结果\n形成 18 个虚构核心指标的一致口径。",
+      "attachments": [],
+      "others": null,
+      "updatedAt": "2026-11-01T08:00:00Z"
+    }
+  ],
+  "questions": [
+    {
+      "id": "10000000-0000-4000-8000-000000000301",
+      "category": "项目深挖",
+      "question": "请介绍你是如何设计 Agent 评测任务的？",
+      "answerDraft": "虚构回答：先按任务复杂度分层，再统一记录成功率、延迟和人工复核结果，最后根据失败样例迭代提示词与工具描述。",
+      "linkedMaterialId": "10000000-0000-4000-8000-000000000101",
+      "confidence": 4,
+      "updatedAt": "2026-11-03T08:00:00Z"
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000302",
+      "category": "技术概念",
+      "question": "为什么模型评测不能只看平均成功率？",
+      "answerDraft": "虚构回答：还需要观察失败类型、长尾任务、延迟和人工复核成本，避免平均数掩盖高风险场景。",
+      "linkedMaterialId": null,
+      "confidence": null,
+      "updatedAt": "2026-11-03T08:00:00Z"
+    }
+  ],
+  "inspirations": [
+    {
+      "id": "10000000-0000-4000-8000-000000000601",
+      "title": "评测复盘提纲",
+      "content": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "先写失败类型，再写改进动作和下一轮验证。",
+                "marks": [
+                  {
+                    "type": "textStyle",
+                    "attrs": {
+                      "color": "#2563eb",
+                      "fontSize": "18px"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "version": 1,
+      "createdAt": "2026-11-03T08:00:00Z",
+      "updatedAt": "2026-11-03T08:00:00Z"
+    }
+  ],
+  "conversations": [
+    {
+      "id": "10000000-0000-4000-8000-000000000401",
+      "title": "请把我的 Agent 评测经历整理成面试回答。",
+      "provider": "fake-provider",
+      "model": "fake-demo-model",
+      "contextSelection": {
+        "includePreferences": true,
+        "resumeId": "10000000-0000-4000-8000-000000000201",
+        "materialIds": [
+          "10000000-0000-4000-8000-000000000101"
+        ],
+        "jobIds": []
+      },
+      "createdAt": "2026-11-03T08:00:00Z",
+      "updatedAt": "2026-11-03T08:05:00Z",
+      "lastMessage": "虚构 AI 回复：可以从任务分层、指标设计和失败复盘三个部分展开。",
+      "messageCount": 2,
+      "messages": [
+        {
+          "id": "10000000-0000-4000-8000-000000000501",
+          "role": "user",
+          "content": "请把我的 Agent 评测经历整理成面试回答。",
+          "status": "done",
+          "createdAt": "2026-11-03T08:00:00Z"
+        },
+        {
+          "id": "10000000-0000-4000-8000-000000000502",
+          "role": "assistant",
+          "content": "虚构 AI 回复：可以从任务分层、指标设计和失败复盘三个部分展开，并明确哪些成果属于虚构演示。",
+          "status": "done",
+          "createdAt": "2026-11-03T08:05:00Z"
+        }
+      ]
+    }
+  ],
+  "preferences": {
+    "id": "10000000-0000-4000-8000-000000000201",
+    "industries": [
+      "人工智能",
+      "演示行业"
+    ],
+    "roles": [
+      "AI 产品经理",
+      "数据产品经理"
+    ],
+    "locations": [
+      "上海",
+      "远程"
+    ],
+    "salaryMin": 25000,
+    "keywordsInclude": [
+      "Agent",
+      "评测",
+      "指标体系"
+    ],
+    "keywordsExclude": [
+      "驻场",
+      "外包"
+    ],
+    "experienceMin": null,
+    "backgroundText": "Alex 是虚构的 AI 产品经理，曾负责虚构的 Agent 评测与指标体系建设，擅长把模型能力转化为可验证的产品流程。",
+    "updatedAt": "2026-11-02T08:00:00Z"
+  }
+}
