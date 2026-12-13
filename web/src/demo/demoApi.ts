@@ -55,7 +55,6 @@ function simulateCollection(): CollectionRun {
     id: crypto.randomUUID(), status: 'completed', demo: true, inserted: exists ? 0 : 1, skipped: exists ? 1 : 0, updated: 0, filtered: 0,
     sources: [
       { name: '猎聘', kind: 'liepin', status: 'success', extracted: exists ? 0 : 1, inserted: exists ? 0 : 1, skipped: exists ? 1 : 0, error: null },
-      { name: '企业官网', kind: 'official', status: 'empty', extracted: 0, error: null },
     ],
     scoring: { status: 'skipped' }, error: null,
   }

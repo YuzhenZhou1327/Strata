@@ -10,15 +10,3 @@ liepin:
   cities: ["020"]
   page_size: 40
   max_pages_per_keyword: 3
-
-official:
-  enabled: true
-  companies:
-    - name: "腾讯"
-      priority: watch
-      career_url: "https://careers.tencent.com/jobopportunity.html"
-      enabled: true
-    - name: "The Trade Desk"
-      priority: watch
-      career_url: "https://job-boards.greenhouse.io/thetradedesk"
-      enabled: true

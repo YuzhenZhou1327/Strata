@@ -35,7 +35,7 @@ with sync_playwright() as p:
     drawer.wait_for()
     drawer.get_by_text("岗位来源", exact=True).click()
     assert drawer.get_by_text("collector/config.local.yaml", exact=False).count() == 1
-    assert drawer.get_by_text("ADAPTERS", exact=False).count() == 1
+    assert drawer.get_by_text("公开版仅从猎聘获取岗位", exact=False).count() == 1
     assert drawer.get_by_text("max_pages_per_keyword", exact=False).count() >= 1
     drawer.get_by_role("button", name="北京", exact=True).click()
     include = drawer.locator("input[placeholder='回车添加']").first

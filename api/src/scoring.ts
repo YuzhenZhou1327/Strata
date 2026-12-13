@@ -50,7 +50,7 @@ export interface ScoreBreakdown {
   llmHighlight: string
 }
 
-// 公司分层（与 collector/config.yaml §official.companies 同步；别名兼容猎聘侧公司名写法）
+// 公司分层：别名兼容猎聘侧公司名写法
 const STAR_COMPANIES: Record<string, string[]> = {
   '字节跳动 / TikTok': ['字节跳动', '抖音', 'TikTok', 'ByteDance'],
   小红书: ['小红书'],

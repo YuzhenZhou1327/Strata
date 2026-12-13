@@ -71,7 +71,7 @@ def screen(job: dict, prefs: dict) -> tuple[bool, str]:
 def location_match(location: str, title: str, locations: list[str]) -> bool:
     if not locations:
         return True
-    # 无地点信息（如官网监控链接文本）→ 放行，与年限「提取不到 → 放行」同原则
+    # 无地点信息时放行，与年限「提取不到 → 放行」同原则
     if not location:
         return True
     for loc in locations:
@@ -119,7 +119,7 @@ def match(job: dict, prefs: dict, jd_text: str) -> tuple[bool, str]:
         return False, "薪资上限低于偏好下限"
 
     # 3. 职级/年限：提取不到则放行（不误杀）
-    # 结构化字段两种键名都读（猎聘 require_work_years / 官网 _require_work_years），JD 文本兜底
+    # 结构化字段两种键名都读（require_work_years / _require_work_years），JD 文本兜底
     exp_min_pref = prefs.get("experience_min")
     if exp_min_pref:
         years_text = job.get("require_work_years") or job.get("_require_work_years") or ""

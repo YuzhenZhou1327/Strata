@@ -2,7 +2,7 @@ import { API_BASE } from '@/lib/apiRepository'
 
 export type CollectionSource = {
   name: string
-  kind: 'liepin' | 'official'
+  kind: 'liepin'
   status: 'success' | 'empty' | 'partial' | 'failed' | 'unsupported' | 'disabled' | 'config_error'
   extracted?: number
   inserted?: number

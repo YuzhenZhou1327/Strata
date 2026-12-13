@@ -25,7 +25,9 @@ export function CollectionControl({ onCompleted }: { onCompleted: () => void | P
   const active = useRef(false)
   const notified = useRef<string | null>(null)
   const completion = useRef(onCompleted)
-  completion.current = onCompleted
+  useEffect(() => {
+    completion.current = onCompleted
+  }, [onCompleted])
 
   const apply = (next: CollectionRun) => {
     setRun(next)

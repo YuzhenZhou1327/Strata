@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowRight, FileText, History, LoaderCircle, RefreshCw, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -41,6 +41,7 @@ export function ReportCard({ refreshKey, basisSignal = 0, onOpenReport }: Props)
   const [saving, setSaving] = useState(false)
   const [history, setHistory] = useState<ReportRow[]>([])
   const [historyOpen, setHistoryOpen] = useState(false)
+  const lastBasisSignal = useRef(0)
 
   const load = useCallback(async () => {
     try {
@@ -60,7 +61,7 @@ export function ReportCard({ refreshKey, basisSignal = 0, onOpenReport }: Props)
     return () => clearInterval(timer)
   }, [load, state?.generating])
 
-  const openBasis = async () => {
+  const openBasis = useCallback(async () => {
     if (!state) return
     setError(null)
     setDraft(state.selection)
@@ -69,11 +70,13 @@ export function ReportCard({ refreshKey, basisSignal = 0, onOpenReport }: Props)
     setMaterials(ms)
     setPrefs(p)
     setDialogOpen(true)
-  }
+  }, [repo, state])
 
   useEffect(() => {
-    if (basisSignal > 0) void openBasis()
-  }, [basisSignal])
+    if (basisSignal <= 0 || basisSignal === lastBasisSignal.current || !state) return
+    lastBasisSignal.current = basisSignal
+    void openBasis()
+  }, [basisSignal, openBasis, state])
 
   const applyBasis = async () => {
     if (!draft) return
