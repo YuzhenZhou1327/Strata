@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import EmbeddedPostgres from 'embedded-postgres'
 
-export const DEFAULT_USER = 'nextcareer'
+export const DEFAULT_USER = 'strata'
 
 export function createLocalPg({ dataDir, port, user = DEFAULT_USER, password, onLog, onError }) {
   if (!password) throw new Error('localPg: password is required')

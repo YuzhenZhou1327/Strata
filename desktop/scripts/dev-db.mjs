@@ -1,4 +1,4 @@
-// 开发用内嵌 PostgreSQL：在仓库 .dev-data/pg 启动本地库（含测试库 nextcareer_m5_test）。
+// 开发用内嵌 PostgreSQL：在仓库 .dev-data/pg 启动本地库（含测试库 strata_m5_test）。
 // 用法：node desktop/scripts/dev-db.mjs   （Ctrl+C 停止）
 // 桌面应用不复用本脚本；Electron 主进程直接使用 ../src/db/localPg.mjs。
 import path from 'node:path'
@@ -17,12 +17,12 @@ const pg = await startLocalPg({
   dataDir,
   port,
   password,
-  databases: ['nextcareer', 'nextcareer_m5_test'],
+  databases: ['strata', 'strata_m5_test'],
   onLog: (m) => console.log(`[pg] ${m}`),
   onError: (m) => console.error(`[pg:err] ${m}`),
 })
-console.log(`[dev-db] ready -> postgres://nextcareer:${password}@127.0.0.1:${port}/nextcareer`)
-console.log('[dev-db] api 测试使用 nextcareer_m5_test；Ctrl+C 停止')
+console.log(`[dev-db] ready -> postgres://strata:${password}@127.0.0.1:${port}/strata`)
+console.log('[dev-db] api 测试使用 strata_m5_test；Ctrl+C 停止')
 
 let stopping = false
 async function stop() {

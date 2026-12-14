@@ -214,7 +214,7 @@ export async function createChatStream(input: ChatInput, downstreamSignal?: Abor
             {
               role: 'system',
               content:
-                '你是 NextCareer 的求职 AI 助手。只依据提供的个人资料与岗位信息回答；缺少证据时明确说明，不编造经历或成果。',
+                '你是 Strata 跬步的求职 AI 助手。只依据提供的个人资料与岗位信息回答；缺少证据时明确说明，不编造经历或成果。',
             },
             ...(context.prompt
               ? [{ role: 'user', content: `以下是本次明确选择的资料：\n\n${context.prompt}` }]

@@ -48,7 +48,7 @@ export default function HistoryPage() {
 
   const continueConversation = () => {
     if (!selected) return
-    window.dispatchEvent(new CustomEvent('nextcareer:continue-conversation', { detail: selected.id }))
+    window.dispatchEvent(new CustomEvent('strata:continue-conversation', { detail: selected.id }))
     setSelected(null)
   }
 

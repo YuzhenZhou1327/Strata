@@ -26,7 +26,7 @@ import { useRepository } from '@/lib/repository'
 import { cn, uuid } from '@/lib/utils'
 import type { AIContextSelection, AIConversation, AIMessage, AISettings, AISaveTargetType, Material } from '@/types'
 
-const CURRENT_CONVERSATION_KEY = 'nextcareer.current-conversation.v1'
+const CURRENT_CONVERSATION_KEY = 'strata.current-conversation.v1'
 const EMPTY_SELECTION: AIContextSelection = {
   includePreferences: true,
   resumeId: null,
@@ -103,8 +103,8 @@ export function AssistantPanel() {
         })
         .catch((cause) => setError(cause instanceof Error ? cause.message : '历史会话加载失败'))
     }
-    window.addEventListener('nextcareer:continue-conversation', continueConversation)
-    return () => window.removeEventListener('nextcareer:continue-conversation', continueConversation)
+    window.addEventListener('strata:continue-conversation', continueConversation)
+    return () => window.removeEventListener('strata:continue-conversation', continueConversation)
   }, [])
 
   useEffect(() => {
@@ -112,8 +112,8 @@ export function AssistantPanel() {
       setCollapsed(false)
       if (!window.matchMedia('(min-width: 1024px)').matches) setMobileOpen(true)
     }
-    window.addEventListener('nextcareer:open-ai', open)
-    return () => window.removeEventListener('nextcareer:open-ai', open)
+    window.addEventListener('strata:open-ai', open)
+    return () => window.removeEventListener('strata:open-ai', open)
   }, [])
 
   const updateAssistant = (id: string, patch: Partial<AIMessage>) => {

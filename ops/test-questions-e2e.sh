@@ -2,11 +2,11 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
-export NEXTCAREER_E2E=1
+export STRATA_E2E=1
 export E2E_BASE_URL="${E2E_BASE_URL:-http://127.0.0.1:4187}"
 export E2E_API_BASE="${E2E_API_BASE:-http://127.0.0.1:3001/api}"
 curl -fsS "$E2E_API_BASE/questions" >/dev/null
-npm run dev --workspace web -- --host 127.0.0.1 --port 4187 >/tmp/nextcareer-questions-vite.log 2>&1 &
+npm run dev --workspace web -- --host 127.0.0.1 --port 4187 >/tmp/strata-questions-vite.log 2>&1 &
 VITE_PID=$!
 trap 'kill "$VITE_PID" >/dev/null 2>&1 || true' EXIT
 for _ in {1..30}; do

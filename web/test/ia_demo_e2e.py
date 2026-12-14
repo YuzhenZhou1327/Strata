@@ -5,7 +5,7 @@ from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get("DEMO_BASE_URL", "http://127.0.0.1:49273")
 CAREER = {"configVersion": 2, "mode": "career", "modules": {"jobs": True, "materials": True, "inspirations": True, "questions": True, "ai-settings": True}, "defaultHome": "/jobs", "startup": "restore"}
-DEMO_STORAGE = "nextcareer.public-demo.v1"
+DEMO_STORAGE = "strata.public-demo.v1"
 LEGACY_SEED = json.loads((Path(__file__).resolve().parents[1] / "src/demo/seed-v1.json").read_text())
 COLLECTION_TITLE = "AI Native 产品经理（模拟采集）"
 coverage = []
@@ -190,21 +190,21 @@ with sync_playwright() as p:
     coverage.append("settings groups, fictional JSON export, read-only AI and about")
 
     migration = browser.new_context(viewport={"width": 1280, "height": 900})
-    migration.add_init_script("localStorage.setItem('nextcareer.workbench.v1', JSON.stringify({mode:'daily',modules:{jobs:true,materials:true,inspirations:true,questions:true,'ai-settings':true},defaultHome:'/materials',startup:'restore'}))")
+    migration.add_init_script("localStorage.setItem('strata.workbench.v1', JSON.stringify({mode:'daily',modules:{jobs:true,materials:true,inspirations:true,questions:true,'ai-settings':true},defaultHome:'/materials',startup:'restore'}))")
     old = migration.new_page()
     old.goto(f"{BASE}/", wait_until="networkidle")
     assert old.url.endswith("/inspirations")
-    migrated = json.loads(old.evaluate("localStorage.getItem('nextcareer.workbench.v1')"))
+    migrated = json.loads(old.evaluate("localStorage.getItem('strata.workbench.v1')"))
     assert migrated["configVersion"] == 2 and migrated["modules"]["jobs"] is False and migrated["modules"]["questions"] is False
     coverage.append("legacy workbench JSON resets to configVersion 2")
 
-    state = json.loads(page.evaluate("localStorage.getItem('nextcareer.public-demo.v1')"))
+    state = json.loads(page.evaluate("localStorage.getItem('strata.public-demo.v1')"))
     assert state["preferences"]["id"] == "10000000-0000-4000-8000-000000000201"
     assert all(job["source"] == "demo" for job in state["jobs"])
     assert all(conversation["provider"] == "fake-provider" for conversation in state["conversations"])
     page.get_by_role("button", name="重置", exact=True).click()
     page.wait_for_load_state("networkidle")
-    restored = json.loads(page.evaluate("localStorage.getItem('nextcareer.public-demo.v1')"))
+    restored = json.loads(page.evaluate("localStorage.getItem('strata.public-demo.v1')"))
     assert "验收关键词" not in restored["preferences"]["keywordsInclude"]
     coverage.append("only fictional local state and reset")
 
@@ -236,7 +236,7 @@ with sync_playwright() as p:
     legacy.close()
 
     mobile = browser.new_context(viewport={"width": 390, "height": 844})
-    mobile.add_init_script(f"localStorage.setItem('nextcareer.workbench.v1', JSON.stringify({json.dumps(CAREER)}))")
+    mobile.add_init_script(f"localStorage.setItem('strata.workbench.v1', JSON.stringify({json.dumps(CAREER)}))")
     m = mobile.new_page()
     m.goto(f"{BASE}/jobs", wait_until="networkidle")
     mobile_nav = m.locator("nav").nth(1)

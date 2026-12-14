@@ -67,7 +67,7 @@ async function inspectJob(sourceUrl: string, timeoutMs: number): Promise<Inspect
     redirect: 'manual',
     headers: {
       Accept: 'text/html,application/xhtml+xml',
-      'User-Agent': 'NextCareer-JobValidator/1.0',
+      'User-Agent': 'Strata-JobValidator/1.0',
     },
     signal: AbortSignal.timeout(timeoutMs),
   })

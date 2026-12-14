@@ -1,5 +1,5 @@
--- NEXTCAREER DEMO DATA ONLY — 完全虚构，不对应任何真实个人、公司或项目。
--- 仅允许通过 NEXTCAREER_DEMO_SEED=1 在 nextcareer_demo 数据库中显式执行。
+-- STRATA DEMO DATA ONLY — 完全虚构，不对应任何真实个人、公司或项目。
+-- 仅允许通过 STRATA_DEMO_SEED=1 在 strata_demo 数据库中显式执行。
 -- Alex · AI 产品经理：人物、简历、素材、问答、岗位与 AI 回复均为直接虚构。
 
 INSERT INTO jobs (id, title, company, location, salary_min, salary_max, currency, source, source_url, description, posted_at, collected_at, dedup_key) VALUES

@@ -13,7 +13,7 @@ export interface WorkbenchSettings {
   lastPath?: string
 }
 
-export const WORKBENCH_STORAGE_KEY = 'nextcareer.workbench.v1'
+export const WORKBENCH_STORAGE_KEY = 'strata.workbench.v1'
 export const MODULE_LABELS: Record<ModuleId, string> = {
   jobs: '岗位流', materials: '项目库', inspirations: '灵感库', questions: '问题库', 'ai-settings': '历史对话',
 }

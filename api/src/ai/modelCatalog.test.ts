@@ -4,7 +4,7 @@ import { eq } from 'drizzle-orm'
 import { Hono } from 'hono'
 
 const testUrl = new URL(process.env.DATABASE_URL!)
-testUrl.pathname = '/nextcareer_m5_test'
+testUrl.pathname = '/strata_m5_test'
 process.env.DATABASE_URL = testUrl.toString()
 
 const { db, client } = await import('../db')

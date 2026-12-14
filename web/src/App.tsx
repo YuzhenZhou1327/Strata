@@ -44,7 +44,7 @@ function Header({ onOpenSettings }: { onOpenSettings: () => void }) {
         公开 Demo · 虚构数据
         <button type="button" className="underline underline-offset-2" onClick={() => { resetDemoState(); window.location.reload() }}>重置</button>
       </span>}
-      <button type="button" aria-label="AI 助手" className={`${isDemo ? 'ml-1' : 'ml-auto'} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground`} onClick={() => window.dispatchEvent(new CustomEvent('nextcareer:open-ai'))}>
+      <button type="button" aria-label="AI 助手" className={`${isDemo ? 'ml-1' : 'ml-auto'} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground`} onClick={() => window.dispatchEvent(new CustomEvent('strata:open-ai'))}>
         <Sparkles className="size-3.5" /><span className="hidden min-[380px]:inline">AI 助手</span>
       </button>
       <button type="button" className="shrink-0 rounded-md p-2 text-muted-foreground hover:bg-muted sm:hidden" aria-label="设置" onClick={onOpenSettings}><Settings className="size-4" /></button>

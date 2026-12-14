@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "main": "build/main.cjs",
+  "main": "build/main.mjs",
   "scripts": {
     "dev:db": "node scripts/dev-db.mjs",
     "build:api": "node scripts/build-api.mjs",

@@ -14,8 +14,8 @@ test('日常工作为资产沉淀视图，默认灵感库，启动恢复受显�
   assert.equal(restorePathFor({ ...DEFAULT_WORKBENCH, startup: 'fixed', lastPath: '/materials' }), '/inspirations')
 })
 
-test('设备配置损坏或全部隐藏时安全回退，保留 nextcareer 存储键', () => {
-  assert.equal(WORKBENCH_STORAGE_KEY, 'nextcareer.workbench.v1')
+test('设备配置损坏或全部隐藏时安全回退，保留 strata 存储键', () => {
+  assert.equal(WORKBENCH_STORAGE_KEY, 'strata.workbench.v1')
   stored({ configVersion: 2, mode: 'personal', modules: { jobs: false, materials: false, inspirations: false, questions: false, 'ai-settings': false } })
   const settings = loadWorkbench()
   assert.equal(settings.modules.materials, true)

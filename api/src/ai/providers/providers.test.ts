@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 // providers 模块链会经过 db（仅建立连接对象，不实际连接），DATABASE_URL 必须存在
-if (!process.env.DATABASE_URL) process.env.DATABASE_URL = 'postgres://nextcareer:devpass@127.0.0.1:5433/nextcareer'
+if (!process.env.DATABASE_URL) process.env.DATABASE_URL = 'postgres://strata:devpass@127.0.0.1:5433/strata'
 
 const { openaiAdapter } = await import('./openai')
 const { anthropicAdapter } = await import('./anthropic')

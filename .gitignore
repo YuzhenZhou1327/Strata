@@ -57,7 +57,7 @@ pgdata/
 
 # Runtime logs and user-provided documents
 uploads/
-var/lib/nextcareer/uploads/
+var/lib/strata/uploads/
 private-data/
 data/private/
 

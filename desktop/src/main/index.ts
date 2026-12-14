@@ -3,9 +3,9 @@
 // 打包后数据全部落在系统 userData（win %APPDATA%/Strata，mac ~/Library/Application Support/Strata），
 // 安装目录零写入。
 import { app, BrowserWindow, Menu, dialog } from 'electron'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
@@ -21,15 +21,35 @@ const logsDir = path.join(userData, 'logs')
 for (const dir of [dbDir, uploadsDir, logsDir]) mkdirSync(dir, { recursive: true })
 const logFile = path.join(logsDir, 'desktop.log')
 
+const debugToConsole = process.env.STRATA_DEBUG === '1'
+
 function log(message: string) {
   const line = `[${new Date().toISOString()}] ${message.replace(/\s+$/, '')}`
-  console.log(line)
   try {
     appendFileSync(logFile, `${line}\n`)
   } catch {
     // 日志失败不阻断主流程
   }
+  // 桌面进程的 stdout 宿主不可靠：socket 写失败以异步 EPIPE 冒泡，同步
+  // try/catch 拦不住，会与 uncaughtException 处理器互触发成死循环。默认
+  // 只写文件；STRATA_DEBUG=1 时才回显控制台。
+  if (debugToConsole) {
+    try {
+      console.log(line)
+    } catch {
+      // 忽略控制台故障
+    }
+  }
 }
+
+// 桌面进程没有可看的 stdout：任何未捕获异常先落日志，避免整窗闪退。
+process.on('uncaughtException', (error) => {
+  try {
+    log(`未捕获异常：${error instanceof Error ? error.stack : String(error)}`)
+  } catch {
+    // 兜底自身不能再抛
+  }
+})
 
 // ---------------------------------------------------------------------------
 // 全局句柄
@@ -41,6 +61,7 @@ interface LocalPgInstance {
 let pg: LocalPgInstance | null = null
 let apiChild: ChildProcess | null = null
 let mainWindow: BrowserWindow | null = null
+let backendStartup: Promise<string> | null = null
 let shuttingDown = false
 
 // 单实例：重复启动时聚焦已有窗口，避免双开两个内嵌 PG。
@@ -85,33 +106,115 @@ async function waitForHttp(url: string, timeoutMs: number): Promise<void> {
   throw new Error(`等待本地服务超时：${url}`)
 }
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label}超时（${timeoutMs}ms）`)), timeoutMs)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
+function killProcessTree(pid: number) {
+  try {
+    spawnSync('taskkill', ['/pid', String(pid), '/f', '/t'], { stdio: 'ignore' })
+  } catch {
+    // 尽力而为
+  }
+}
+
+/**
+ * 上一次异常退出可能留下孤儿 postmaster（占住数据目录锁，导致 pg_ctl start 挂起）。
+ * postmaster.pid 记录了 pid：进程还活着就强制回收；已死则由 PG 自行清理陈旧锁。
+ */
+function recoverOrphanPostgres() {
+  let pid = 0
+  try {
+    pid = Number(readFileSync(path.join(dbDir, 'postmaster.pid'), 'utf8').split(/\r?\n/, 1)[0])
+  } catch {
+    return
+  }
+  if (!Number.isInteger(pid) || pid <= 0) return
+  try {
+    process.kill(pid, 0)
+  } catch {
+    return // pid 已不存在
+  }
+  log(`发现残留 postmaster 进程 pid=${pid}，正在回收`)
+  killProcessTree(pid)
+  for (let i = 0; i < 25; i++) {
+    try {
+      process.kill(pid, 0)
+    } catch {
+      return
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
+  }
+  log(`残留 postmaster pid=${pid} 回收超时，继续启动流程`)
+}
+
+// ---------------------------------------------------------------------------
+// 数据库凭据：与 userData/db 的持久集群配对，只生成一次。
+// 密码文件与数据目录同处 userData（同一信任域；api 仅监听 127.0.0.1）。
+// ---------------------------------------------------------------------------
+interface DbCredentials {
+  user: string
+  password: string
+}
+
+function loadDbCredentials(defaultUser: string): DbCredentials {
+  const file = path.join(userData, 'db-credentials.json')
+  try {
+    const parsed = JSON.parse(readFileSync(file, 'utf8')) as DbCredentials
+    if (parsed.user && parsed.password) return parsed
+  } catch {
+    // 首次启动或文件损坏：重新生成
+  }
+  const fresh: DbCredentials = { user: defaultUser, password: randomUUID().replace(/-/g, '') }
+  try {
+    writeFileSync(file, JSON.stringify(fresh, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 })
+  } catch (error) {
+    log(`凭据文件写入失败：${String(error)}`)
+  }
+  return fresh
+}
+
 // ---------------------------------------------------------------------------
 // 后端栈：内嵌 PG + api 子进程
 // ---------------------------------------------------------------------------
 async function startBackend(): Promise<string> {
+  recoverOrphanPostgres()
   const { startLocalPg, DEFAULT_USER } = await import('../db/localPg.mjs')
   const pgPort = await freePort()
   const apiPort = await freePort()
-  const dbPassword = randomUUID().replace(/-/g, '')
+  const credentials = loadDbCredentials(DEFAULT_USER)
+  const dbPassword = credentials.password
 
   log(`启动内嵌 PostgreSQL：127.0.0.1:${pgPort}（数据目录 ${dbDir}）`)
   pg = await startLocalPg({
     dataDir: dbDir,
     port: pgPort,
-    user: DEFAULT_USER,
+    user: credentials.user,
     password: dbPassword,
-    databases: ['nextcareer'],
+    databases: ['strata'],
     onLog: (message: unknown) => log(`pg: ${String(message)}`),
     onError: (message: unknown) => log(`pg 错误: ${String(message)}`),
   })
 
-  const apiBundle = path.join(__dirname, 'api.mjs')
+  const apiBundle = path.join(import.meta.dirname, 'api.mjs')
   const webDist = isPackaged
     ? path.join(process.resourcesPath, 'web')
-    : path.join(__dirname, '..', '..', 'web', 'dist')
+    : path.join(import.meta.dirname, '..', '..', 'web', 'dist')
   const migrationsDir = isPackaged
     ? path.join(process.resourcesPath, 'api-migrations')
-    : path.join(__dirname, '..', '..', 'api', 'drizzle')
+    : path.join(import.meta.dirname, '..', '..', 'api', 'drizzle')
 
   log(`启动 api 子进程：127.0.0.1:${apiPort}`)
   apiChild = spawn(process.execPath, [apiBundle], {
@@ -120,7 +223,7 @@ async function startBackend(): Promise<string> {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '1',
       NODE_ENV: 'production',
-      DATABASE_URL: `postgres://${DEFAULT_USER}:${dbPassword}@127.0.0.1:${pgPort}/nextcareer`,
+      DATABASE_URL: `postgres://${credentials.user}:${dbPassword}@127.0.0.1:${pgPort}/strata`,
       UPLOAD_DIR: uploadsDir,
       PORT: String(apiPort),
       WEB_DIST_DIR: webDist,
@@ -194,17 +297,33 @@ async function teardown(): Promise<void> {
     // 已退出
   }
   apiChild = null
+  if (backendStartup) {
+    // pg.stop() 在 start() 未完成时是空操作：必须先等启动 Promise 落定，
+    // 否则关闭窗口落在启动中途就会孤儿化 postmaster。
+    try {
+      await withTimeout(backendStartup, 15_000, '等待后端启动完成')
+    } catch (error) {
+      log(`等待后端启动中断：${String(error)}`)
+    }
+  }
   try {
-    await pg?.stop()
+    if (pg) await withTimeout(pg.stop(), 10_000, '等待 pg 停止')
   } catch (error) {
-    log(`pg 停止失败：${String(error)}`)
+    log(`pg 正常停止失败（${String(error)}），回退强制回收`)
+    try {
+      const pid = Number(readFileSync(path.join(dbDir, 'postmaster.pid'), 'utf8').split(/\r?\n/, 1)[0])
+      if (Number.isInteger(pid) && pid > 0) killProcessTree(pid)
+    } catch {
+      // 无 pid 文件则无残留
+    }
   }
   pg = null
 }
 
 app.whenReady().then(async () => {
   try {
-    const url = await startBackend()
+    backendStartup = startBackend()
+    const url = await backendStartup
     createWindow(url)
   } catch (error) {
     log(`启动失败：${error instanceof Error ? error.stack : String(error)}`)
