@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
 import { Check, Database, Download, Info, RotateCcw, Settings, Sparkles } from 'lucide-react'
 import { LogoMark } from '@/components/LogoMark'
+import { AiSettingsGroup } from '@/components/settings/AiSettingsGroup'
+import { CollectorSettingsSection } from '@/components/settings/CollectorSettingsSection'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { API_BASE } from '@/lib/apiRepository'
-import { useRepository } from '@/lib/repository'
 import { MODE_LABELS, MODULE_LABELS, useWorkbench, type ModuleId, type WorkbenchMode } from '@/lib/workbench'
 import { cn } from '@/lib/utils'
-import type { AISettings } from '@/types'
 
 const groups = [
   { id: 'workbench', label: '工作台', icon: Settings },
@@ -26,10 +26,8 @@ function exportDate() {
 }
 
 export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const repo = useRepository()
   const { settings, updateSettings, applyPreset, resetSettings } = useWorkbench()
   const [group, setGroup] = useState<GroupId>('workbench')
-  const [ai, setAI] = useState<AISettings | null>(null)
   const [exporting, setExporting] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
 
@@ -37,8 +35,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
     if (!open) return
     setGroup('workbench')
     setMessage(null)
-    void repo.getAISettings().then(setAI).catch(() => setAI(null))
-  }, [open, repo])
+  }, [open])
 
   const exportData = async () => {
     setExporting(true)
@@ -68,7 +65,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
       <DialogContent className="flex h-[min(720px,90dvh)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none">
         <DialogHeader className="shrink-0 border-b px-6 py-5 pr-12">
           <DialogTitle className="text-lg">设置</DialogTitle>
-          <DialogDescription>管理这台设备上的工作台显示与数据。</DialogDescription>
+          <DialogDescription>管理工作台显示、AI 服务商与岗位采集参数。</DialogDescription>
         </DialogHeader>
         <div className="grid min-h-0 flex-1 grid-cols-[150px_minmax(0,1fr)] max-sm:grid-cols-[104px_minmax(0,1fr)]">
           <nav className="space-y-1 border-r bg-muted/40 p-3" aria-label="设置分组">
@@ -137,25 +134,16 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                   <Button className="mt-4" onClick={() => void exportData()} disabled={exporting}><Download />{exporting ? '正在导出…' : '导出 JSON'}</Button>
                   {message && <p role="status" className="mt-3 text-xs text-muted-foreground">{message}</p>}
                 </section>
+                <CollectorSettingsSection />
                 <section className="rounded-lg border bg-muted/50 p-4 opacity-70"><h4 className="text-sm font-medium">回收站 · 规划中</h4><p className="mt-1 text-xs text-muted-foreground">暂不提供恢复已删除内容的功能。</p></section>
               </div>
             )}
-            {group === 'ai' && (
-              <div className="space-y-5">
-                <div><h3 className="font-semibold">AI 设置</h3><p className="mt-1 text-sm text-muted-foreground">服务商与密钥由服务器环境变量统一管理。</p></div>
-                <dl className="divide-y rounded-lg border text-sm">
-                  <div className="flex justify-between gap-4 p-3"><dt className="text-muted-foreground">服务商</dt><dd>{ai?.provider ?? '读取中'}</dd></div>
-                  <div className="flex justify-between gap-4 p-3"><dt className="text-muted-foreground">当前模型</dt><dd className="break-all text-right">{ai?.model ?? '读取中'}</dd></div>
-                  <div className="flex justify-between gap-4 p-3"><dt className="text-muted-foreground">状态</dt><dd>{ai ? (ai.configured ? '已配置' : '未配置') : '读取中'}</dd></div>
-                </dl>
-                <p className="rounded-lg bg-muted p-3 text-xs leading-relaxed text-muted-foreground">历史对话保存在服务器数据库中，可在此设备的「历史对话」模块查看和继续。隐藏模块不会删除历史记录。</p>
-              </div>
-            )}
+            {group === 'ai' && <AiSettingsGroup />}
             {group === 'about' && (
               <div className="space-y-5">
                 <div className="strata-rail w-fit rounded-lg bg-sidebar px-4 py-3"><LogoMark /><p className="mt-1 text-xs text-muted-foreground">不积跬步，无以至千里。</p></div>
                 <div><h3 className="font-semibold">Strata 跬步</h3><p className="mt-1 text-sm text-muted-foreground">长期职业资产积累与管理工作台</p></div>
-                <p className="text-xs text-muted-foreground">版本 IA 1.0 · 底层 NextCareer 兼容运行</p>
+                <p className="text-xs text-muted-foreground">版本 IA 1.0 · 桌面本地运行，数据不离开本机</p>
                 <section><h4 className="text-sm font-medium">更新记录</h4><ul className="mt-2 space-y-2 text-xs text-muted-foreground"><li>2026-12-12 · 新导航、工作模式、岗位主从布局与数据导出</li><li>2026-12-12 · Strata 墨绿品牌视觉</li></ul></section>
               </div>
             )}

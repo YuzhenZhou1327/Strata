@@ -69,8 +69,14 @@ export const settingsRoute = new Hono()
     if (!parsed.success) return c.json({ error: '参数无效' }, 400)
     // 已保存条目优先；否则用临时 protocol/baseUrl/apiKey
     if (parsed.data.providerId || parsed.data.modelId) {
-      const entry = catalogEntry(parsed.data.modelId ?? parsed.data.providerId)
-      if (!entry) return c.json({ ok: false, error: '模型不存在' }, 404)
+      let entry = parsed.data.modelId ? catalogEntry(parsed.data.modelId) : undefined
+      if (!entry && parsed.data.providerId) {
+        // 只给 providerId 时测该服务商的第一个模型（服务商本身不是目录条目）
+        const provider = getSettings().ai.providers.find((p) => p.id === parsed.data.providerId && p.enabled)
+        const firstModel = provider?.models[0]
+        if (firstModel) entry = catalogEntry(firstModel.id)
+      }
+      if (!entry) return c.json({ ok: false, error: '模型不存在（或该服务商下还没有已保存的模型）' }, 404)
       return c.json(await pingModel(entry.protocol, entry.baseUrl, entry.apiKey, entry.model, entry.defaultHeaders))
     }
     if (!parsed.data.protocol || !parsed.data.baseUrl || !parsed.data.apiKey) {

@@ -198,7 +198,8 @@ export async function getBudgetStatus(date = shanghaiDate()) {
     reservedCny: microsToCny(totals.reservedMicros),
     totalCny: microsToCny(totals.totalMicros),
     limitCny: microsToCny(limit),
-    percent: Number((totals.totalMicros * 10000n) / limit) / 100,
+    // limit 为 0（预算归零）时不能除零：有用量即视为 100%，否则 0%。
+    percent: limit === 0n ? (totals.totalMicros > 0n ? 100 : 0) : Number((totals.totalMicros * 10000n) / limit) / 100,
     exhausted: budgetEnforced() && totals.totalMicros >= limit,
     enforce: budgetEnforced(),
   }

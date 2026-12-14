@@ -194,13 +194,105 @@ export interface AISettings {
   catalog: AIModelCatalogItem[]
   configured: boolean
   enabled: boolean
-  budget: {
-    totalCny: string
-    limitCny: string
-    percent: number
-    exhausted: boolean
-    enforce: boolean
-  }
+  budget: BudgetStatus
+}
+
+/** 当日预算用量（GET /api/ai/config 的 budget 字段） */
+export interface BudgetStatus {
+  /** 预算日期（Asia/Shanghai） */
+  date: string
+  spentCny: string
+  reservedCny: string
+  totalCny: string
+  limitCny: string
+  percent: number
+  exhausted: boolean
+  enforce: boolean
+}
+
+export type ProviderProtocol = 'openai-completions' | 'anthropic-messages'
+export type MaxTokensField = 'max_completion_tokens' | 'max_tokens'
+
+/** 价格：人民币元 / 百万 token；五项齐全才参与精确计费。 */
+export interface AIModelPricing {
+  input: number
+  output: number
+  cacheHit: number
+  cacheWrite5m: number
+  cacheWrite1h: number
+}
+
+export interface AIModelCapabilities {
+  streaming: boolean
+  usage: boolean
+  reasoning: boolean
+  jsonSchema: boolean
+  maxTokensField: MaxTokensField
+}
+
+/** 设置中心里的模型条目（/api/settings 的 providers[].models[]） */
+export interface AIModelSetting {
+  /** 全局唯一 slug（^[a-z0-9][a-z0-9-_]{0,79}$） */
+  id: string
+  label: string
+  /** 上游模型名，如 deepseek-chat */
+  model: string
+  maxCompletionTokens: number
+  capabilities: AIModelCapabilities
+  /** null = 未配置价格，按保守估算计费 */
+  pricing: AIModelPricing | null
+}
+
+export interface AIProviderSetting {
+  /** 小写 slug（^[a-z0-9][a-z0-9-_]{0,39}$） */
+  id: string
+  label: string
+  protocol: ProviderProtocol
+  baseUrl: string
+  /** 服务端下发为掩码 '•••尾4位'；PUT 回传掩码或空串表示保留已存密钥 */
+  apiKey: string
+  enabled: boolean
+  defaultHeaders: Record<string, string>
+  models: AIModelSetting[]
+}
+
+/** GET/PUT /api/settings 的 ai 对象（可编辑形态） */
+export interface AISettingsInput {
+  enabled: boolean
+  defaultModelId: string | null
+  /** null = 跟随默认 */
+  scoringModelId: string | null
+  /** null = 跟随默认 */
+  reportModelId: string | null
+  dailyBudgetCny: number
+  budgetEnforce: boolean
+  providers: AIProviderSetting[]
+}
+
+/** 猎聘岗位采集参数（/api/settings 的 collector 对象） */
+export interface CollectorSettings {
+  enabled: boolean
+  /** 猎聘城市码，如 '010' 北京、'020' 上海 */
+  cities: string[]
+  pageSize: number
+  maxPagesPerKeyword: number
+  searchIntervalSec: number
+  detailIntervalSec: number
+  detailCapPerRun: number
+}
+
+export interface AppSettings {
+  ai: AISettingsInput
+  collector: CollectorSettings
+}
+
+/** POST /api/settings/ai/test 的返回 */
+export interface AIModelTestResult {
+  ok: boolean
+  latencyMs?: number
+  model?: string
+  reply?: string
+  error?: string
 }
 
 export interface AIContextSelection {

@@ -1,10 +1,11 @@
 import { createDemoState, DEMO_IDS, type DemoState } from './data'
 import { migrateDemoSeed } from './migrateSeed'
-import type { AIContextSelection, AISaveTargetType, Material } from '@/types'
+import type { AIContextSelection, AISaveTargetType, AISettingsInput, AppSettings, CollectorSettings, Material } from '@/types'
 import type { ReportRow, ReportState } from '@/lib/reportApi'
 import type { CollectionRun } from '@/lib/collectionApi'
 
-const STORAGE_KEY = 'nextcareer.public-demo.v1'
+const STORAGE_KEY = 'strata.public-demo.v1'
+const SETTINGS_KEY = 'strata.public-demo.settings.v1'
 const EMPTY_SELECTION: AIContextSelection = { includePreferences: true, resumeId: DEMO_IDS.resume, materialIds: [DEMO_IDS.material], jobIds: [] }
 let state = loadState()
 let latestDemoCollection: CollectionRun | null = null
@@ -28,10 +29,106 @@ function persist() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
 }
 
+/** 公开 Demo 的设置中心：本地伪造一份可编辑配置，保存写进 localStorage。 */
+function demoSettingsDefaults(): AppSettings {
+  return {
+    ai: {
+      enabled: true,
+      defaultModelId: 'demo-model',
+      scoringModelId: null,
+      reportModelId: null,
+      dailyBudgetCny: 2,
+      budgetEnforce: false,
+      providers: [{
+        id: 'demo-provider',
+        label: '演示服务商',
+        protocol: 'openai-completions',
+        baseUrl: 'https://api.example.com/v1',
+        apiKey: 'sk-demo-0001',
+        enabled: true,
+        defaultHeaders: {},
+        models: [{
+          id: 'demo-model',
+          label: '演示模型',
+          model: 'demo-model',
+          maxCompletionTokens: 2000,
+          capabilities: { streaming: true, usage: true, reasoning: false, jsonSchema: false, maxTokensField: 'max_completion_tokens' },
+          pricing: null,
+        }],
+      }],
+    },
+    collector: { enabled: true, cities: ['010', '020'], pageSize: 40, maxPagesPerKeyword: 3, searchIntervalSec: 2, detailIntervalSec: 4, detailCapPerRun: 100 },
+  }
+}
+
+function loadDemoSettings(): AppSettings {
+  try {
+    const stored = localStorage.getItem(SETTINGS_KEY)
+    if (!stored) return demoSettingsDefaults()
+    const parsed = JSON.parse(stored) as Partial<AppSettings>
+    const fresh = demoSettingsDefaults()
+    const providers = parsed.ai && Array.isArray(parsed.ai.providers) ? parsed.ai.providers : fresh.ai.providers
+    return {
+      ai: { ...fresh.ai, ...parsed.ai, providers },
+      collector: { ...fresh.collector, ...parsed.collector },
+    }
+  } catch {
+    return demoSettingsDefaults()
+  }
+}
+
+let demoSettings = loadDemoSettings()
+
+function persistDemoSettings() {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(demoSettings))
+}
+
+function maskDemoKey(key: string): string {
+  return key ? `•••${key.slice(-4)}` : ''
+}
+
+function maskDemoAi(ai: AISettingsInput): AISettingsInput {
+  return { ...ai, providers: ai.providers.map((provider) => ({ ...provider, apiKey: maskDemoKey(provider.apiKey) })) }
+}
+
+/** 与后端一致：掩码/空串 = 保留旧密钥，其余视为新明文。 */
+function mergeDemoAi(input: AISettingsInput): AISettingsInput {
+  return {
+    ...input,
+    providers: input.providers.map((provider) => {
+      const previous = demoSettings.ai.providers.find((item) => item.id === provider.id)
+      const apiKey = !provider.apiKey || provider.apiKey.startsWith('•••') ? previous?.apiKey ?? '' : provider.apiKey
+      return { ...provider, apiKey }
+    }),
+  }
+}
+
+function validateDemoAi(ai: AISettingsInput): string[] {
+  const problems: string[] = []
+  if (typeof ai.dailyBudgetCny !== 'number' || ai.dailyBudgetCny < 0 || ai.dailyBudgetCny > 10000) problems.push('dailyBudgetCny: 需为 0–10000 的数字')
+  if (!Array.isArray(ai.providers)) return [...problems, 'providers: 需为数组']
+  ai.providers.forEach((provider, index) => {
+    if (!/^[a-z0-9][a-z0-9-_]{0,39}$/.test(provider.id)) problems.push(`providers.${index}.id: 需匹配小写 slug`)
+    if (!provider.label?.trim()) problems.push(`providers.${index}.label: 不能为空`)
+    if (!/^https?:\/\/\S+$/.test(provider.baseUrl ?? '')) problems.push(`providers.${index}.baseUrl: 需为 http(s) 地址`)
+  })
+  return problems
+}
+
+function validateDemoCollector(collector: CollectorSettings): string[] {
+  const problems: string[] = []
+  if (!Array.isArray(collector.cities) || collector.cities.length < 1) problems.push('cities: 至少填 1 个城市码')
+  if (!Number.isInteger(collector.pageSize) || collector.pageSize < 1 || collector.pageSize > 100) problems.push('pageSize: 需为 1–100 的整数')
+  if (!Number.isInteger(collector.detailCapPerRun) || collector.detailCapPerRun < 1 || collector.detailCapPerRun > 500) problems.push('detailCapPerRun: 需为 1–500 的整数')
+  return problems
+}
+
 export function resetDemoState() {
   state = createDemoState()
   latestDemoCollection = null
   persist()
+  demoSettings = demoSettingsDefaults()
+  persistDemoSettings()
 }
 
 function json(value: unknown, status = 200) {
@@ -212,6 +309,31 @@ async function handle(request: Request): Promise<Response> {
     const date = new Date().toISOString().slice(0, 10).replaceAll('-', '')
     return new Response(JSON.stringify(payload, null, 2), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="strata-export-${date}.json"` } })
   }
+  if (path === '/settings' && method === 'GET') {
+    return json({ ai: maskDemoAi(demoSettings.ai), collector: demoSettings.collector })
+  }
+  if (path === '/settings/ai' && method === 'PUT') {
+    const input = await body<AISettingsInput>(request)
+    const problems = validateDemoAi(input)
+    if (problems.length) return json({ error: '设置格式无效', detail: problems.slice(0, 8) }, 400)
+    demoSettings = { ...demoSettings, ai: mergeDemoAi(input) }
+    persistDemoSettings()
+    return json({ ai: maskDemoAi(demoSettings.ai) })
+  }
+  if (path === '/settings/collector' && method === 'PUT') {
+    const input = await body<CollectorSettings>(request)
+    const problems = validateDemoCollector(input)
+    if (problems.length) return json({ error: '设置格式无效', detail: problems.slice(0, 8) }, 400)
+    demoSettings = { ...demoSettings, collector: input }
+    persistDemoSettings()
+    return json({ collector: demoSettings.collector })
+  }
+  if (path === '/settings/ai/test' && method === 'POST') {
+    return json({ ok: false, error: '公开 Demo 不发起真实模型请求；桌面版填入密钥后可测试连通性。' })
+  }
+  if (path === '/settings/ai/models' && method === 'POST') {
+    return json({ error: '公开 Demo 无法访问服务商模型列表；桌面版填入密钥后可拉取。' }, 400)
+  }
   if (path === '/collection/runs' && method === 'POST') return json(simulateCollection(), 202)
   if (path === '/collection/runs/latest' && method === 'GET') return latestDemoCollection ? json(latestDemoCollection) : json({ error: '尚无采集任务' }, 404)
   if (path === '/jobs' && method === 'GET') {
@@ -326,7 +448,8 @@ async function handle(request: Request): Promise<Response> {
   }
   if (path === '/ai/config' && method === 'GET') {
     const catalog = [{ id: 'fake-demo', label: 'fake-demo-model', provider: 'fake-provider', model: 'fake-demo-model', configured: true, enabled: true, is_default: true, capabilities: { streaming: true, usage: true, reasoning: false, jsonSchema: false }, priceConfigured: true, disabledReason: null }]
-    return json({ provider: 'fake-provider', baseUrl: '', model: 'fake-demo-model', models: ['fake-demo-model'], catalog, configured: true, enabled: true, budget: { totalCny: '0.000000', limitCny: '0.000000', percent: 0, exhausted: false, enforce: false } })
+    const limitCny = demoSettings.ai.dailyBudgetCny.toFixed(6)
+    return json({ provider: 'fake-provider', baseUrl: '', model: 'fake-demo-model', models: ['fake-demo-model'], catalog, configured: true, enabled: demoSettings.ai.enabled, budget: { date: new Date().toISOString().slice(0, 10), spentCny: '0.000000', reservedCny: '0.000000', totalCny: '0.000000', limitCny, percent: 0, exhausted: false, enforce: demoSettings.ai.budgetEnforce } })
   }
   if (path === '/ai/conversations' && method === 'GET') return json(listConversations())
   if (path === '/ai/conversations' && method === 'POST') {

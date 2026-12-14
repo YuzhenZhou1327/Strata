@@ -197,66 +197,15 @@ rate_limit:
 
 ### 配置 AI 对话
 
-「设置 → AI 设置」显示当前服务商、模型和历史记录策略。「关于」可查看版本号和更新记录。
+「设置 → AI 设置」集中管理模型服务：开关、服务商、模型与预算都在这里配置，无需修改任何环境变量。「关于」可查看版本号和更新记录。
 
-Demo 使用模拟回复。要接入真实模型，请先完成[本地运行](#本地运行与数据保存)。模型服务与密钥正在迁移到应用内设置栏（见 `desktop/`），新会话可以选择模型，已有会话沿用原模型。
+Demo 使用模拟回复。本地运行或桌面版中，在设置栏完成三步即可开启对话：
 
-<details>
-<summary>配置单个模型</summary>
+1. **添加服务商**。填写名称、协议（OpenAI 兼容或 Anthropic）、API 地址与密钥，点「测试连通性」确认可用。API 地址填到服务商的版本根路径（如 `https://api.deepseek.com/v1`），程序会自动拼接对话端点。
+2. **添加模型**。可手动填写，或点「拉取模型列表」从服务商获取。每个模型可设置能力标记（流式、用量统计、推理、JSON 结构化输出）与单价；价格未配置时不影响使用，当天用量按保守估算记录。
+3. **选择用途并保存**。设置默认对话模型，以及岗位评分、简历报告使用的模型（不指定则跟随默认）；按需调整每日预算与超限拦截。保存后新建会话即可对话。
 
-准备服务商提供的 **API 地址、模型 ID 和密钥**。在项目根目录的 `.env` 中修改以下四项，保存后运行 `docker compose up -d`。
-
-```dotenv
-AI_CHAT_ENABLED=true
-MOONSHOT_BASE_URL=https://api.moonshot.cn/v1
-MOONSHOT_MODEL=kimi-k3.1-pro
-MOONSHOT_API_KEY=替换为你自己的密钥
-```
-
-上面是项目自带的示例。**也可以接入其他兼容服务**，把地址、模型 ID 和密钥一起换掉，保留左侧变量名。当前网页仍通过 `MOONSHOT_API_KEY` 判断默认凭据是否已配置，仅填写额外模型的密钥无法启用聊天入口。
-
-- **接口兼容性**　地址填到服务商的 API 根路径（如 `/v1`），程序会追加 `/chat/completions`。默认模型需支持 Bearer 鉴权、流式回复、用量统计、`max_completion_tokens` 和 `reasoning_effort: low`。换默认服务前，也要核对评分和简历报告所需能力。
-
-使用模板中的默认模型时，价格已预填。更换模型时，请按「配置多个模型」的第 2、3 步补齐价格并传入容器，无需添加额外密钥。运行 `docker compose up -d` 后，在 AI 助手中新建会话，发送一条消息验证回复。
-
-</details>
-
-<details>
-<summary>配置多个模型</summary>
-
-先按「配置单个模型」设置默认模型，再添加其他模型。以下用 `model-x` 占位，请替换为实际模型信息。
-
-**1. 在 `.env` 中添加模型。** 目录必须写成单行 JSON。`apiKeyEnv` 填密钥的变量名。继续添加时，在数组内追加对象，每个模型的 `id` 和 `model` 都不能与已有条目重复。
-
-```dotenv
-EXTRA_API_KEY=替换为第二个模型的密钥
-AI_CHAT_MODEL_CATALOG_JSON='[{"id":"extra-x","label":"模型 X","provider":"example","model":"model-x","baseUrl":"https://api.example.com/v1","apiKeyEnv":"EXTRA_API_KEY","enabled":true,"maxCompletionTokens":2000,"capabilities":{"streaming":true,"usage":true,"reasoning":false,"jsonSchema":false}}]'
-```
-
-**2. 补齐价格。** 用模型 ID 生成变量名，将字母转大写、非字母数字字符换成下划线。例如 `model-x` 对应 `MODEL_X`。下面五行依次表示输入、输出、缓存命中、5 分钟缓存写入和 1 小时缓存写入。将空值填成服务商实际价格，单位为人民币元／百万 Token，免费项填 `0`。
-
-```dotenv
-AI_PRICE_MODEL_X_INPUT_CNY_PER_MTOK=
-AI_PRICE_MODEL_X_OUTPUT_CNY_PER_MTOK=
-AI_PRICE_MODEL_X_CACHE_HIT_CNY_PER_MTOK=
-AI_PRICE_MODEL_X_CACHE_WRITE_5M_CNY_PER_MTOK=
-AI_PRICE_MODEL_X_CACHE_WRITE_1H_CNY_PER_MTOK=
-```
-
-**3. 让 API 容器读取新增变量。** 当前 Compose 文件已传入默认配置和模型目录。把以下新增项合并到 `docker-compose.yml` 已有的 `services.api.environment` 下，保留原有各项。只更换默认模型时省略第一行。
-
-```yaml
-EXTRA_API_KEY: ${EXTRA_API_KEY}
-AI_PRICE_MODEL_X_INPUT_CNY_PER_MTOK: ${AI_PRICE_MODEL_X_INPUT_CNY_PER_MTOK}
-AI_PRICE_MODEL_X_OUTPUT_CNY_PER_MTOK: ${AI_PRICE_MODEL_X_OUTPUT_CNY_PER_MTOK}
-AI_PRICE_MODEL_X_CACHE_HIT_CNY_PER_MTOK: ${AI_PRICE_MODEL_X_CACHE_HIT_CNY_PER_MTOK}
-AI_PRICE_MODEL_X_CACHE_WRITE_5M_CNY_PER_MTOK: ${AI_PRICE_MODEL_X_CACHE_WRITE_5M_CNY_PER_MTOK}
-AI_PRICE_MODEL_X_CACHE_WRITE_1H_CNY_PER_MTOK: ${AI_PRICE_MODEL_X_CACHE_WRITE_1H_CNY_PER_MTOK}
-```
-
-**4. 验证。** 运行 `docker compose up -d`，刷新网页，点击 AI 助手的「新建会话」。如果只有默认模型，检查目录 JSON 和重复 ID。如果模型置灰，按页面提示核对密钥、价格和流式能力。最后发送一条短消息，确认能正常收到回复。
-
-</details>
+> 兼容性提示：OpenAI 兼容协议支持 `max_completion_tokens` 与 `max_tokens` 两种参数风格（在模型能力里切换）；Anthropic 协议的 JSON 输出依赖提示词约束，评分与报告会做稳健解析。会话按创建时的模型路由，修改默认模型不影响已有会话。
 
 ## 快速体验
 
