@@ -41,7 +41,7 @@ export async function ensureDatabase(pg, name) {
 
 /**
  * 启动一个本地 PG 实例。
- * @param {{ dataDir: string, port: number, password: string, databases?: string[], onLog?: Function, onError?: Function }} options
+ * @param {{ dataDir: string, port: number, user?: string, password: string, databases?: string[], onLog?: Function, onError?: Function }} options
  * @returns {Promise<EmbeddedPostgres>} 已启动、目标库已就绪的实例（调用方负责 stop()）
  */
 export async function startLocalPg(options) {

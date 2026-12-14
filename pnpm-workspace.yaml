@@ -13,3 +13,7 @@ onlyBuiltDependencies:
   - '@embedded-postgres/linux-x64'
   - '@embedded-postgres/linux-arm64'
   - esbuild
+  # electron 系
+  - electron
+  - electron-winstaller
+  - '@electron/get'

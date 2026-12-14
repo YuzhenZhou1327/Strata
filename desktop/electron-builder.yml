@@ -1,0 +1,34 @@
+appId: io.github.yuzhenzhou1327.strata
+productName: Strata
+directories:
+  output: release
+  buildResources: resources
+# 内嵌 PG 的二进制需要真实文件路径（spawn postgres/initdb），禁用 asar 最稳妥。
+asar: false
+files:
+  - build/**/*
+  - package.json
+  - '!src/**'
+extraResources:
+  - from: ../web/dist
+    to: web
+  - from: ../api/drizzle
+    to: api-migrations
+win:
+  target:
+    - nsis
+  artifactName: Strata-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: Strata
+mac:
+  target:
+    - dmg
+  category: public.app-category.productivity
+  artifactName: Strata-${version}-${arch}.${ext}
+# 本机/CI 打包时通过 npmmirror 下载 Electron 运行时
+electronDownload:
+  mirror: https://npmmirror.com/mirrors/electron/

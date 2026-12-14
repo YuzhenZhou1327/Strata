@@ -35,6 +35,10 @@ ops/.daily.lock
 # Local dev runtime data (embedded postgres / uploads)
 .dev-data/
 
+# Desktop build artifacts (electron bundles & installers)
+desktop/build/
+desktop/release/
+
 # DSH session memory & harness worktrees
 dsh.md
 .agents/
