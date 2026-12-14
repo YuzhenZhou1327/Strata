@@ -68,11 +68,15 @@ export const openaiAdapter: ProviderAdapter = {
       } catch {
         continue
       }
-      if (chunk.usage) yield { usage: usageFromOpenAI(chunk) }
       const choice = chunk.choices?.[0]
-      if (choice?.delta?.reasoning_content) yield { deltaReasoning: choice.delta.reasoning_content }
-      if (choice?.delta?.content) yield { deltaContent: choice.delta.content }
-      if (choice?.finish_reason) yield { finishReason: choice.finish_reason }
+      const out: import('./types').StreamChunk = {}
+      if (chunk.usage) out.usage = usageFromOpenAI(chunk)
+      if (choice?.delta?.reasoning_content) out.deltaReasoning = choice.delta.reasoning_content
+      if (choice?.delta?.content) out.deltaContent = choice.delta.content
+      if (choice?.finish_reason) out.finishReason = choice.finish_reason
+      if (out.deltaContent !== undefined || out.deltaReasoning !== undefined || out.finishReason !== undefined || out.usage !== undefined) {
+        yield out
+      }
     }
   },
 
