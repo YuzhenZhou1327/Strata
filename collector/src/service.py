@@ -1,17 +1,17 @@
 """空闲时等待任务的内部采集服务；不提供任意命令或外部调度能力。"""
-
 import json
+import os
 import threading
 import uuid
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .__main__ import run_collection
-from .config import ConfigError
+from .config import ConfigError, validate_config
 from .ingest import request_scoring
 
-HOST = "0.0.0.0"
-PORT = 8787
+HOST = os.environ.get("COLLECTOR_HOST", "127.0.0.1")
+PORT = int(os.environ.get("COLLECTOR_PORT", "8787"))
 TASKS: dict[str, dict] = {}
 LATEST_ID: str | None = None
 STATE_LOCK = threading.Lock()
@@ -25,9 +25,9 @@ def snapshot(task: dict) -> dict:
     return json.loads(json.dumps(task))
 
 
-def execute(task_id: str) -> None:
+def execute(task_id: str, config: dict | None) -> None:
     try:
-        report = run_collection()
+        report = run_collection(config)
         collection_status = report.pop("status")
         scoring = {"status": "skipped" if collection_status == "all_disabled" else "started"}
         if collection_status != "all_disabled":
@@ -50,7 +50,7 @@ def execute(task_id: str) -> None:
             TASKS[task_id].update(status="failed", completedAt=now(), error="采集执行失败，请查看采集服务日志", sources=[], scoring={"status": "skipped"})
 
 
-def start_task() -> tuple[dict, int]:
+def start_task(config: dict | None) -> tuple[dict, int]:
     global LATEST_ID
     with STATE_LOCK:
         if LATEST_ID and TASKS[LATEST_ID]["status"] == "running":
@@ -61,7 +61,7 @@ def start_task() -> tuple[dict, int]:
         LATEST_ID = task_id
         while len(TASKS) > 20:
             TASKS.pop(next(iter(TASKS)))
-        threading.Thread(target=execute, args=(task_id,), daemon=True).start()
+        threading.Thread(target=execute, args=(task_id, config), daemon=True).start()
         return snapshot(task), 202
 
 
@@ -98,12 +98,32 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/runs":
             self.send_json({"error": "Not found"}, 404)
             return
-        task, status = start_task()
+        # 可选运行时配置：桌面版由 api 注入（设置中心存储），缺省回退配置文件
+        config: dict | None = None
+        length = int(self.headers.get("Content-Length") or 0)
+        if length:
+            try:
+                body = json.loads(self.rfile.read(length))
+                config = body.get("config") if isinstance(body, dict) else None
+            except ValueError:
+                config = None
+        if config is not None:
+            try:
+                config = validate_config(config)
+            except ConfigError as error:
+                self.send_json({"error": f"采集配置无效：{error}", "code": "COLLECTOR_CONFIG_INVALID"}, 400)
+                return
+        task, status = start_task(config)
         self.send_json(task, status)
 
     def log_message(self, format: str, *args: object) -> None:
         print(f"[collector-service] {format % args}", flush=True)
 
 
-if __name__ == "__main__":
+def main() -> None:
+    print(f"[collector-service] listening on {HOST}:{PORT}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

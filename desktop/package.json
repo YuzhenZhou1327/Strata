@@ -8,6 +8,7 @@
     "dev:db": "node scripts/dev-db.mjs",
     "build:api": "node scripts/build-api.mjs",
     "build:main": "node scripts/build-main.mjs",
+    "build:collector": "node scripts/build-collector.mjs",
     "dist": "electron-builder"
   },
   "dependencies": {

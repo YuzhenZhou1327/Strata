@@ -12,15 +12,8 @@ class ConfigError(ValueError):
     pass
 
 
-def load_config() -> dict:
-    local_path = CONFIG_DIR / "config.local.yaml"
-    default_path = CONFIG_DIR / "config.yaml"
-    path = local_path if local_path.is_file() else default_path
-    try:
-        with open(path, encoding="utf-8") as file:
-            config = yaml.safe_load(file) or {}
-    except (OSError, yaml.YAMLError) as error:
-        raise ConfigError("采集配置无法读取或不是有效 YAML") from error
+def validate_config(config: object) -> dict:
+    """校验一份采集配置（文件来源或 API 注入共用同一套规则）。"""
     if not isinstance(config, dict):
         raise ConfigError("采集配置必须是对象")
 
@@ -49,3 +42,15 @@ def load_config() -> dict:
         liepin[key] = value
 
     return {"rate_limit": rate_limit, "liepin": liepin}
+
+
+def load_config() -> dict:
+    local_path = CONFIG_DIR / "config.local.yaml"
+    default_path = CONFIG_DIR / "config.yaml"
+    path = local_path if local_path.is_file() else default_path
+    try:
+        with open(path, encoding="utf-8") as file:
+            config = yaml.safe_load(file) or {}
+    except (OSError, yaml.YAMLError) as error:
+        raise ConfigError("采集配置无法读取或不是有效 YAML") from error
+    return validate_config(config)

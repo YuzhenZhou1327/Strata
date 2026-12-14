@@ -5,7 +5,7 @@
 import { app, BrowserWindow, Menu, dialog } from 'electron'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
@@ -60,6 +60,7 @@ interface LocalPgInstance {
 
 let pg: LocalPgInstance | null = null
 let apiChild: ChildProcess | null = null
+let collectorChild: ChildProcess | null = null
 let mainWindow: BrowserWindow | null = null
 let backendStartup: Promise<string> | null = null
 let shuttingDown = false
@@ -186,6 +187,42 @@ function loadDbCredentials(defaultUser: string): DbCredentials {
   return fresh
 }
 
+/** 采集 sidecar：打包态用内置 exe；开发态尽力用 uv 跑源码，缺 Python 则跳过（不影响主功能）。 */
+function startCollector(apiPort: number, collectorPort: number) {
+  const baseEnv = {
+    ...process.env,
+    API_BASE: `http://127.0.0.1:${apiPort}`,
+    COLLECTOR_HOST: '127.0.0.1',
+    COLLECTOR_PORT: String(collectorPort),
+  }
+  if (isPackaged) {
+    const exe = path.join(process.resourcesPath, 'collector', 'strata-collector.exe')
+    if (!existsSync(exe)) {
+      log(`采集 sidecar 缺失：${exe}`)
+      return
+    }
+    collectorChild = spawn(exe, [], { cwd: path.dirname(exe), env: baseEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+  } else {
+    const collectorRoot = path.join(import.meta.dirname, '..', '..', 'collector')
+    collectorChild = spawn('uv', [
+      'run', '--with-requirements', path.join(collectorRoot, 'requirements.txt'),
+      'python', path.join(collectorRoot, 'service_main.py'),
+    ], { cwd: collectorRoot, env: baseEnv, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, shell: process.platform === 'win32' })
+    collectorChild.on('error', (error) => {
+      log(`开发态采集服务未启动（可忽略）：${String(error)}`)
+      collectorChild = null
+    })
+  }
+  if (collectorChild) {
+    collectorChild.stdout?.on('data', (chunk) => log(`collector: ${String(chunk).trim()}`))
+    collectorChild.stderr?.on('data', (chunk) => log(`collector stderr: ${String(chunk).trim()}`))
+    collectorChild.on('exit', (code) => {
+      if (!shuttingDown) log(`采集服务退出（code=${code}）`)
+    })
+    log(`采集 sidecar 启动：127.0.0.1:${collectorPort}`)
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 后端栈：内嵌 PG + api 子进程
 // ---------------------------------------------------------------------------
@@ -194,6 +231,7 @@ async function startBackend(): Promise<string> {
   const { startLocalPg, DEFAULT_USER } = await import('../db/localPg.mjs')
   const pgPort = await freePort()
   const apiPort = await freePort()
+  const collectorPort = await freePort()
   const credentials = loadDbCredentials(DEFAULT_USER)
   const dbPassword = credentials.password
 
@@ -228,6 +266,7 @@ async function startBackend(): Promise<string> {
       PORT: String(apiPort),
       WEB_DIST_DIR: webDist,
       MIGRATIONS_DIR: migrationsDir,
+      COLLECTOR_INTERNAL_URL: `http://127.0.0.1:${collectorPort}`,
       RESUME_STRATEGY_ENABLED: 'true',
       SCORING_ENABLED: 'true',
     },
@@ -239,6 +278,8 @@ async function startBackend(): Promise<string> {
   apiChild.on('exit', (code) => {
     if (!shuttingDown) log(`api 进程意外退出（code=${code}）`)
   })
+
+  startCollector(apiPort, collectorPort)
 
   const url = `http://127.0.0.1:${apiPort}`
   await waitForHttp(`${url}/api/health`, 60_000)
@@ -297,6 +338,12 @@ async function teardown(): Promise<void> {
     // 已退出
   }
   apiChild = null
+  try {
+    collectorChild?.kill()
+  } catch {
+    // 已退出
+  }
+  collectorChild = null
   if (backendStartup) {
     // pg.stop() 在 start() 未完成时是空操作：必须先等启动 Promise 落定，
     // 否则关闭窗口落在启动中途就会孤儿化 postmaster。

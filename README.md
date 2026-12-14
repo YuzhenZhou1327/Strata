@@ -130,42 +130,28 @@ Strata，意为地层。每一层都有自己的形成过程，记录着不同�
 
 #### 如何设置并获取岗位
 
-> 公开 Demo 仅模拟采集，不会访问招聘网站。完成[本地运行](#本地运行与数据保存)后，即可在自己的电脑上按需采集。
+> 公开 Demo 仅模拟采集，不会访问招聘网站。桌面版或[本地运行](#本地运行与数据保存)后，即可在自己的电脑上按需采集。
 
 1. **设置求职偏好**。打开「岗位流 → 推荐设置」，填写目标职能、意向城市和个人背景。目标职能决定搜索关键词，个人背景帮助模型判断你与岗位的匹配程度。
-2. **确认搜索城市**。首次使用时，展开下方配置，将示例保存到本地。示例只从猎聘搜索北京和上海的岗位，可按需修改城市。
+2. **调整采集参数**。打开「设置 → 数据管理 → 岗位采集」，可修改搜索城市、启用开关、每页数量、每关键词页数、请求间隔与单轮详情上限。参数保存在本地数据库，修改后下一次点击立即生效。
 3. **获取最新岗位**。点击岗位流右上角的「获取最新岗位」。每次点击只采集一轮。采集完成后可以分别查看新增数量和评分进度，评分失败时已入库的岗位仍会保留。
 
 <details>
-<summary>猎聘采集配置（城市、搜索页数与请求间隔）</summary>
+<summary>采集参数说明</summary>
 
-在项目的 `collector` 目录下新建 `config.local.yaml`，粘贴以下完整配置。如果文件已存在，请先备份再调整。个人配置会整份替代默认配置，只保存在本地，无需提交到 GitHub。
-
-```yaml
-liepin:
-  enabled: true
-  cities: ["010", "020"]
-  page_size: 40
-  max_pages_per_keyword: 3
-
-rate_limit:
-  search_interval_sec: 2
-  detail_interval_sec: 4
-  detail_cap_per_run: 100
-```
-
-| 想调整的内容 | 修改方法 |
+| 想调整的内容 | 位置与说明 |
 | --- | --- |
-| 搜索城市 | 北京为 `"010"`，上海为 `"020"`。只看上海时填写 `cities: ["020"]`，保留引号和开头的零。 |
-| 搜索规模 | `page_size` 控制每页请求的岗位数，`max_pages_per_keyword` 限制每个关键词的搜索页数。 |
-| 请求间隔 | `search_interval_sec` 和 `detail_interval_sec` 分别控制搜索和详情请求的间隔，单位为秒，建议保留示例值。 |
-| 单次采集上限 | `detail_cap_per_run` 限制每轮读取的详情页数量。筛选和去重后，实际新增数可能更少。 |
+| 启用开关 | 关闭后点击「获取最新岗位」只返回空结果，不发任何请求。 |
+| 搜索城市 | 北京为 `010`，上海为 `020`，多个城市用逗号分隔。保留开头的零。 |
+| 搜索规模 | 每页数量控制单页岗位数，每关键词页数限制每个关键词的搜索页数。 |
+| 请求间隔 | 搜索与详情请求的最小间隔（秒），建议保留默认值以避免触发站点限流。 |
+| 单次采集上限 | 单轮详情页抓取上限。筛选和去重后，实际新增数可能更少。 |
 
-保存后再次点击「获取最新岗位」即可使用新配置，无需重新构建镜像。
+桌面版的采集服务随应用自动启动，无需手动运行任何命令。
 
 </details>
 
-**想换城市时，应该改哪里？** 如果只想看看已收录的北京岗位，用列表顶部的城市筛选即可。若希望今后也从北京寻找机会，请在猎聘配置中加入北京的城市码，并在「推荐设置」里把北京加入意向城市。
+**想换城市时，应该改哪里？** 如果只想看看已收录的北京岗位，用列表顶部的城市筛选即可。若希望今后也从北京寻找机会，请在「设置 → 数据管理 → 岗位采集」里加入北京的城市码，并在「推荐设置」里把北京加入意向城市。
 
 #### 岗位如何推荐
 
@@ -237,7 +223,7 @@ Demo 使用虚构数据和模拟 AI，修改只保存在当前浏览器。点击
 
 ## 本地运行与数据保存
 
-> Strata 正在从 Docker Compose 部署迁移为桌面应用（Windows / macOS，见 `desktop/`，构建中）。在安装包发布之前，仓库保留本地开发运行方式；普通用户请等待发布页。
+> Strata 以桌面应用为主要形态（Windows / macOS）。桌面版内置 PostgreSQL、API 与岗位采集服务，安装后开箱即用；本节供需要改代码、看源码的人使用。
 
 ### 开发运行
 
@@ -250,10 +236,22 @@ pnpm dev:api     # 终端 2：启动 API（127.0.0.1:3001，首次启动自动�
 pnpm dev:web     # 终端 3：启动 Web 开发服务器
 ```
 
-连接串等开发配置取自根目录 `.env`（参考 `.env.example` 复制）。岗位采集器是独立 Python 服务，开发时在 `collector/` 目录用 `python -m src.service` 启动（设置 `API_BASE=http://127.0.0.1:3001`）。
+连接串等开发配置取自根目录 `.env`（参考 `.env.example` 复制）。岗位采集器是独立 Python 服务，开发时在 `collector/` 目录用 `uv run --with-requirements requirements.txt python service_main.py` 启动（设置 `API_BASE=http://127.0.0.1:3001`）。
 
 - **数据保存**　数据库与附件都在 `.dev-data/`（已被 git 忽略），删除即重置，请自行备份。
-- **桌面应用**　`desktop/`（构建中）：内置 PostgreSQL 与设置栏，数据保存在系统用户目录而非安装目录。
+- **桌面应用**　见下节：数据保存在系统用户目录（`%APPDATA%` / `~/Library/Application Support`），安装目录零写入。
+
+### 构建桌面安装包
+
+在 Windows 上可产出 NSIS 安装包（macOS 包需在 macOS 主机或 CI 上构建）：
+
+```bash
+pnpm install
+pnpm build:desktop    # 打包 web、api 单文件、Electron 主进程与采集 sidecar（PyInstaller 需要 uv）
+pnpm dist:desktop     # electron-builder 产出 desktop/release/Strata-Setup-<版本>.exe
+```
+
+国内网络建议先设置镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`、`ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`。安装包未做代码签名：Windows SmartScreen 可能提示「未知发布者」，选择「仍要运行」；macOS 首次启动请右键 → 打开。
 
 ## 技术方案
 

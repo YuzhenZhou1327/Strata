@@ -22,7 +22,7 @@
     "seed": "pnpm --filter ./api seed",
     "test": "pnpm --filter ./api test",
     "migrate:generate": "pnpm --filter ./api migrate:generate",
-    "build:desktop": "pnpm --filter ./web build && pnpm --filter ./desktop run build:api && pnpm --filter ./desktop run build:main",
+    "build:desktop": "pnpm --filter ./web build && pnpm --filter ./desktop run build:api && pnpm --filter ./desktop run build:main && pnpm --filter ./desktop run build:collector",
     "dist:desktop": "pnpm run build:desktop && pnpm --filter ./desktop run dist"
   }
 }

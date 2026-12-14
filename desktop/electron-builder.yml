@@ -14,6 +14,8 @@ extraResources:
     to: web
   - from: ../api/drizzle
     to: api-migrations
+  - from: build/collector-dist/strata-collector
+    to: collector
 win:
   target:
     - nsis

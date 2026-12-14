@@ -5,7 +5,7 @@ import sys
 
 import httpx
 
-from .config import load_config
+from .config import load_config, validate_config
 from .ingest import fetch_existing_job_urls, fetch_preferences, ingest_jobs
 from .match import match, normalize_prefs, screen
 from .ratelimit import DetailBudget, RateLimitedError, RateLimiter
@@ -31,8 +31,9 @@ def to_ingest_payload(job: dict) -> dict:
     }
 
 
-def run_collection() -> dict:
-    cfg = load_config()
+def run_collection(config: dict | None = None) -> dict:
+    """执行一轮采集。config 缺省时读配置文件；桌面版由 api 在 POST /runs 注入运行时配置。"""
+    cfg = validate_config(config) if config is not None else load_config()
     liepin_cfg = cfg["liepin"]
     source = {"name": "猎聘", "kind": "liepin", "status": "disabled" if not liepin_cfg["enabled"] else "empty", "extracted": 0, "error": None}
     report = {
