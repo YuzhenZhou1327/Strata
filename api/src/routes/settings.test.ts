@@ -14,7 +14,7 @@ process.env.AI_CHAT_ENABLED = 'true'
 
 const { db, client } = await import('../db')
 const schema = await import('../../../db/schema')
-const { getSettings, resetSettingsCache } = await import('../settings/store')
+const { getSettings, loadSettings, resetSettingsCache } = await import('../settings/store')
 const { settingsRoute } = await import('./settings')
 
 const app = new Hono().route('/settings', settingsRoute)
@@ -302,4 +302,53 @@ test('POST /settings/ai/models 拉取模型列表', async () => {
   } finally {
     globalThis.fetch = original
   }
+})
+
+/** 老版本首启写进 DB 的占位服务商（moonshot + kimi-default，密钥为空）。 */
+function legacyAiSettings(withKey: boolean) {
+  return {
+    enabled: true,
+    defaultModelId: withKey ? 'kimi-default' : 'kimi-default',
+    scoringModelId: null,
+    reportModelId: null,
+    dailyBudgetCny: 2,
+    budgetEnforce: false,
+    providers: [{
+      id: 'moonshot',
+      label: 'Moonshot',
+      protocol: 'anthropic-messages',
+      baseUrl: 'https://api.moonshot.cn/anthropic',
+      apiKey: withKey ? 'sk-real-user-key' : '',
+      enabled: true,
+      defaultHeaders: {},
+      models: [{
+        id: 'kimi-default',
+        label: 'Kimi',
+        model: 'kimi-k2',
+        maxCompletionTokens: 8000,
+        capabilities: { streaming: true, usage: true, reasoning: false, jsonSchema: false, maxTokensField: 'max_tokens' },
+        pricing: null,
+      }],
+    }],
+  }
+}
+
+test('升级安装：清掉旧版落库的空密钥 kimi 占位，不留「假装配过 AI」的状态', async () => {
+  await db.insert(schema.appSettings).values({ key: 'ai', value: legacyAiSettings(false) })
+  resetSettingsCache()
+  // 装载走启动路径（路由读的是快照），否则测不到 stripLegacySeed
+  await loadSettings()
+  const body = await (await app.request('/settings')).json()
+  assert.deepEqual(body.ai.providers, [])
+  assert.equal(body.ai.defaultModelId, null)
+})
+
+test('升级安装：用户自己填过密钥的 Moonshot 不会被当成占位清掉', async () => {
+  await db.insert(schema.appSettings).values({ key: 'ai', value: legacyAiSettings(true) })
+  resetSettingsCache()
+  await loadSettings()
+  const body = await (await app.request('/settings')).json()
+  assert.equal(body.ai.providers.length, 1)
+  assert.equal(body.ai.providers[0].id, 'moonshot')
+  assert.equal(body.ai.defaultModelId, 'kimi-default')
 })

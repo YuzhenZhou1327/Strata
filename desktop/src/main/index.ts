@@ -351,7 +351,24 @@ function startCollector(apiPort: number, collectorPort: number, proxyUrl: string
 // Node 的 fetch 不读系统代理，AI 上游在代理环境下会全部超时。
 // resolveProxy 在个别配置下会给 DIRECT：Windows 再读 WinINET 注册表兜底。
 // ---------------------------------------------------------------------------
+/**
+ * 环境变量里显式写明的代理优先（用户主动设的意图最强，也是 api 子进程原本就会读到的来源），
+ * 再退回 Chromium/注册表探测——两边口径必须一致，否则主进程日志说「直连」、api 却在走代理。
+ */
+function proxyFromEnv(): string | null {
+  const raw = process.env.HTTPS_PROXY ?? process.env.https_proxy
+    ?? process.env.HTTP_PROXY ?? process.env.http_proxy
+    ?? process.env.ALL_PROXY ?? process.env.all_proxy
+  if (!raw || !raw.trim()) return null
+  const value = raw.trim()
+  // socks 代理 Node 的 undici 不直接支持，忽略以免把请求全部打挂
+  if (/^socks/i.test(value)) return null
+  return /^https?:\/\//i.test(value) ? value : `http://${value}`
+}
+
 async function resolveSystemProxy(): Promise<string | null> {
+  const fromEnv = proxyFromEnv()
+  if (fromEnv) return fromEnv
   const fromChromium = await session.defaultSession.resolveProxy('https://api.openai.com/v1/models').catch(() => '')
   const match = /PROXY\s+([^\s;]+)/i.exec(fromChromium)
   if (match) return `http://${match[1]}`
