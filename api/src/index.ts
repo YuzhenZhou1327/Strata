@@ -1,6 +1,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { serve } from '@hono/node-server'
+import { EnvHttpProxyAgent, setGlobalDispatcher } from 'undici'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { Hono } from 'hono'
 import { db } from './db'
@@ -18,6 +19,14 @@ import { exportRoute } from './routes/export'
 import { reportsRoute } from './routes/reports'
 import { settingsRoute } from './routes/settings'
 import { loadSettings } from './settings/store'
+
+// 桌面主进程注入系统代理（HTTPS_PROXY）时让 AI 上游请求走代理；
+// NO_PROXY 由主进程带上（本地 127.0.0.1 回环不走代理）。
+const proxyEnv = process.env.HTTPS_PROXY ?? process.env.https_proxy ?? process.env.HTTP_PROXY ?? process.env.http_proxy
+if (proxyEnv) {
+  setGlobalDispatcher(new EnvHttpProxyAgent())
+  console.log(`[api] 上游请求走系统代理：${proxyEnv}`)
+}
 
 const app = new Hono()
 

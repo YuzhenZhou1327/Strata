@@ -3,6 +3,7 @@
 // 干跑分解日志、per-job 失败明细、k3.1-pro + reasoning_effort=low 降本
 // M1 设置中心（2026-12）：模型来自设置栏（scoringModelId → defaultModelId → 目录第一个），
 // 经 provider 适配层调用（openai-completions / anthropic-messages）
+import { randomUUID } from 'node:crypto'
 import { desc, eq, sql } from 'drizzle-orm'
 import { jobs } from '../../../db/schema'
 import { db } from '../db'
@@ -125,6 +126,8 @@ async function callLLM(
       messages,
       maxCompletionTokens: MAX_COMPLETION_TOKENS,
       reasoningEffort: 'low',
+      // 聚合网关（OpenCode Go）要求的会话粘性键：单次评分任务一个键
+      sessionKey: randomUUID(),
       responseFormat: entry.capabilities.jsonSchema ? { type: 'json_object' } : undefined,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })

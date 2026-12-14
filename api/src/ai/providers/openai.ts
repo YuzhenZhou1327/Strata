@@ -4,6 +4,7 @@
 import { usageFromOpenAI } from '../budget'
 import { sseDataChunks } from './sse'
 import {
+  resolveDynamicHeaders,
   trimSlash,
   type ChatRequest,
   type CompletionOutcome,
@@ -28,11 +29,11 @@ function endpoint(entry: ChatRequest['entry']) {
   return `${trimSlash(entry.baseUrl)}/chat/completions`
 }
 
-function headers(entry: ChatRequest['entry']) {
+function headers(entry: ChatRequest['entry'], sessionKey?: string) {
   return {
     'Content-Type': 'application/json',
     Authorization: `Bearer ${entry.apiKey}`,
-    ...(entry.defaultHeaders ?? {}),
+    ...resolveDynamicHeaders(entry.defaultHeaders, sessionKey),
   }
 }
 
@@ -51,7 +52,7 @@ export const openaiAdapter: ProviderAdapter = {
   async *streamChat(req: ChatRequest): AsyncGenerator<import('./types').StreamChunk> {
     const resp = await fetch(endpoint(req.entry), {
       method: 'POST',
-      headers: headers(req.entry),
+      headers: headers(req.entry, req.sessionKey),
       body: JSON.stringify(buildBody(req, true)),
       ...(req.signal ? { signal: req.signal } : {}),
     })
@@ -83,7 +84,7 @@ export const openaiAdapter: ProviderAdapter = {
   async completeChat(req: ChatRequest): Promise<CompletionOutcome> {
     const resp = await fetch(endpoint(req.entry), {
       method: 'POST',
-      headers: headers(req.entry),
+      headers: headers(req.entry, req.sessionKey),
       body: JSON.stringify(buildBody(req, false)),
       ...(req.signal ? { signal: req.signal } : {}),
     })
@@ -109,7 +110,7 @@ export const openaiAdapter: ProviderAdapter = {
 
   async listModels(input: ListModelsInput): Promise<string[]> {
     const resp = await fetch(`${trimSlash(input.baseUrl)}/models`, {
-      headers: { Authorization: `Bearer ${input.apiKey}`, ...(input.defaultHeaders ?? {}) },
+      headers: { Authorization: `Bearer ${input.apiKey}`, ...resolveDynamicHeaders(input.defaultHeaders, undefined) },
     })
     if (!resp.ok) throw new Error(`HTTP_${resp.status}: ${(await resp.text().catch(() => '')).slice(0, 200)}`)
     const body = (await resp.json().catch(() => ({}))) as { data?: { id?: string }[]; models?: { id?: string }[] }

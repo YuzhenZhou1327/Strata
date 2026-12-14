@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type { ChatModelCatalogEntry } from '../modelCatalog'
 import type { TokenUsage } from '../pricing'
 
@@ -21,6 +22,8 @@ export interface ChatRequest {
   reasoningEffort?: 'low' | 'medium' | 'high'
   responseFormat?: ResponseFormat
   signal?: AbortSignal
+  /** 会话粘性路由标识：defaultHeaders 里 {{conversation}} 占位符替换成它（如 OpenCode Go 的 x-opencode-session）。 */
+  sessionKey?: string
 }
 
 export interface StreamChunk {
@@ -56,3 +59,20 @@ export interface ProviderAdapter {
 }
 
 export const trimSlash = (value: string) => value.replace(/\/+$/, '')
+
+/**
+ * 展开 defaultHeaders 里的 {{conversation}} 占位符。
+ * 无会话键时用随机 UUID（如拉取模型列表这类无会话请求，OpenCode Go 也要求该头存在）。
+ */
+export function resolveDynamicHeaders(
+  headers: Record<string, string> | undefined,
+  sessionKey: string | undefined,
+): Record<string, string> {
+  if (!headers) return {}
+  const value = sessionKey ?? randomUUID()
+  const out: Record<string, string> = {}
+  for (const [name, raw] of Object.entries(headers)) {
+    out[name] = raw.includes('{{conversation}}') ? raw.replaceAll('{{conversation}}', value) : raw
+  }
+  return out
+}

@@ -3,6 +3,7 @@ import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from 're
 import { Briefcase, FolderOpen, Lightbulb, MessagesSquare, Settings, Settings2, Sparkles } from 'lucide-react'
 import { AssistantPanel } from '@/components/AssistantPanel'
 import { LogoMark } from '@/components/LogoMark'
+import { OnboardingBanner } from '@/components/OnboardingBanner'
 import { SettingsDialog } from '@/components/SettingsDialog'
 import { RepositoryContext } from '@/lib/repository'
 import { useApiRepository } from '@/lib/useApiRepository'
@@ -14,7 +15,7 @@ import MaterialsPage from '@/pages/MaterialsPage'
 import QuestionsPage from '@/pages/QuestionsPage'
 import { resetDemoState } from '@/demo/demoApi'
 
-const isDemo = import.meta.env.VITE_DEMO_MODE !== 'false'
+const isDemo = import.meta.env.VITE_DEMO_MODE === 'true'
 const navItems: { to: string; label: string; icon: typeof Briefcase; desc: string; module: ModuleId; desktopOnly?: boolean }[] = [
   { to: '/materials', label: '项目库', icon: FolderOpen, desc: '记录项目经历，沉淀关键判断', module: 'materials' },
   { to: '/inspirations', label: '灵感库', icon: Lightbulb, desc: '随手记下准备中的想法与表达', module: 'inspirations', desktopOnly: true },
@@ -94,6 +95,7 @@ function AppShell() {
           {visibleItems.filter((item) => !item.desktopOnly).map((item) => <NavLink key={item.to} to={item.to} className={(state) => navLinkClass(state, 'justify-center gap-1.5 px-2')}><item.icon className="size-4" />{item.label}</NavLink>)}
         </nav>
         <Header onOpenSettings={() => setSettingsOpen(true)} />
+        {!isDemo && <OnboardingBanner onOpenSettings={() => setSettingsOpen(true)} />}
         <main className="mx-auto w-full max-w-7xl flex-1 p-6 sm:p-8">
           <Routes>
             <Route path="/" element={<HomeRedirect />} />

@@ -6,12 +6,12 @@ function stored(value: unknown) {
   globalThis.localStorage = { getItem: () => JSON.stringify(value), setItem: () => undefined } as Storage
 }
 
-test('日常工作为资产沉淀视图，默认灵感库，启动恢复受显隐约束', () => {
-  assert.equal(defaultHomeFor(DEFAULT_WORKBENCH), '/inspirations')
-  assert.deepEqual(DEFAULT_WORKBENCH.modules, { jobs: false, materials: true, inspirations: true, questions: false, 'ai-settings': true })
+test('默认进入求职准备全模块视图，默认岗位流，启动恢复受显隐约束', () => {
+  assert.equal(defaultHomeFor(DEFAULT_WORKBENCH), '/jobs')
+  assert.deepEqual(DEFAULT_WORKBENCH.modules, { jobs: true, materials: true, inspirations: true, questions: true, 'ai-settings': true })
   assert.equal(restorePathFor({ ...DEFAULT_WORKBENCH, lastPath: '/materials' }), '/materials')
-  assert.equal(restorePathFor({ ...DEFAULT_WORKBENCH, lastPath: '/jobs?focus=1' }), '/inspirations')
-  assert.equal(restorePathFor({ ...DEFAULT_WORKBENCH, startup: 'fixed', lastPath: '/materials' }), '/inspirations')
+  assert.equal(restorePathFor({ ...DEFAULT_WORKBENCH, lastPath: '/jobs?focus=1' }), '/jobs?focus=1')
+  assert.equal(restorePathFor({ ...DEFAULT_WORKBENCH, startup: 'fixed', lastPath: '/materials' }), '/jobs')
 })
 
 test('设备配置损坏或全部隐藏时安全回退，保留 strata 存储键', () => {

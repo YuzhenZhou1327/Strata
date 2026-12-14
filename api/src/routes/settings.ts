@@ -1,5 +1,6 @@
 // 设置中心 REST（M1）：GET/PUT /api/settings/*、模型连通性测试与 /models 探测。
 // 密钥不回传明文：GET 返回掩码（•••尾4位），PUT 收到掩码或空串表示保留原值。
+import { randomUUID } from 'node:crypto'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import {
@@ -90,6 +91,8 @@ export const settingsRoute = new Hono()
       protocol: z.enum(['openai-completions', 'anthropic-messages']),
       baseUrl: z.string().url(),
       apiKey: z.string().min(1),
+      // 保存前的临时拉取也可能带会话粘性头（如 OpenCode Go 的 x-opencode-session 占位符）
+      defaultHeaders: z.record(z.string(), z.string()).optional(),
     }).safeParse(body)
     if (!parsed.success) return c.json({ error: '参数无效' }, 400)
     try {
@@ -119,6 +122,8 @@ async function pingModel(
       },
       messages: [{ role: 'user', content: '请回复：ok' }],
       maxCompletionTokens: 8,
+      // 连通性测试没有会话语境：占位头展开为随机 UUID（网关只要求头存在）
+      sessionKey: randomUUID(),
       signal: AbortSignal.timeout(20_000),
     })
     const latencyMs = Date.now() - started

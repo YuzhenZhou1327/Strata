@@ -35,7 +35,7 @@ const presets: Record<WorkbenchMode, Pick<WorkbenchSettings, 'modules' | 'defaul
 }
 
 export const DEFAULT_WORKBENCH: WorkbenchSettings = {
-  configVersion: 2, mode: 'daily', ...presets.daily, startup: 'restore',
+  configVersion: 2, mode: 'career', ...presets.career, startup: 'restore',
 }
 
 function sanitize(value: unknown): WorkbenchSettings {

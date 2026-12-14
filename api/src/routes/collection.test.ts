@@ -34,7 +34,7 @@ test('worker 未启动时返回可操作的 503 提示', async (context) => {
   assert.equal(response.status, 503)
   const body = await response.json()
   assert.equal(body.code, 'COLLECTOR_UNAVAILABLE')
-  assert.match(body.error, /docker compose up/)
+  assert.match(body.error, /重启应用/)
 })
 
 test.after(() => { globalThis.fetch = originalFetch })

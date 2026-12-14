@@ -51,7 +51,7 @@ import { useRepository } from '@/lib/repository'
 import { cn } from '@/lib/utils'
 import type { AttachmentMeta, Material } from '@/types'
 
-const isDemo = import.meta.env.VITE_DEMO_MODE !== 'false'
+const isDemo = import.meta.env.VITE_DEMO_MODE === 'true'
 const AVATAR_TONES = [
   'bg-slate-100 text-slate-600',
   'bg-accent text-primary',

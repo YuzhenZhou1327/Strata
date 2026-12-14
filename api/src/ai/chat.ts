@@ -237,6 +237,8 @@ export async function createChatStream(input: ChatInput, downstreamSignal?: Abor
             entry: modelConfig,
             messages: providerMessages,
             reasoningEffort: 'low',
+            // 会话粘性路由：OpenCode Go 等聚合网关要求同一会话用同一 x-opencode-session。
+            sessionKey: conversationId ?? undefined,
             signal: AbortSignal.any([controller.signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]),
           })
           for await (const chunk of upstream) {

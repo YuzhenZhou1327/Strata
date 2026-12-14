@@ -2,14 +2,22 @@
 // 职责：内嵌 PG 生命周期、api 子进程、单源加载渲染页面、优雅退出。
 // 打包后数据全部落在系统 userData（win %APPDATA%/Strata，mac ~/Library/Application Support/Strata），
 // 安装目录零写入。
-import { app, BrowserWindow, Menu, dialog } from 'electron'
+import { app, BrowserWindow, Menu, dialog, protocol, session } from 'electron'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
 const isPackaged = app.isPackaged
+
+// 固定 app:// origin：随机 api 端口下 http://127.0.0.1:<port> 每次启动都是新 origin，
+// localStorage（工作台布局等客户端状态）会被整体清掉。注册特权 scheme 让
+// app://strata 成为永久稳定的 origin，/api/* 由协议路由转发到本机 api。
+const APP_ORIGIN = 'app://strata'
+protocol.registerSchemesAsPrivileged([
+  { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+])
 
 // ---------------------------------------------------------------------------
 // 日志：userData/logs/desktop.log
@@ -50,6 +58,65 @@ process.on('uncaughtException', (error) => {
     // 兜底自身不能再抛
   }
 })
+
+// ---------------------------------------------------------------------------
+// app:// 协议路由：/api/* 转发本机 api 子进程，其余走 webDist 静态文件
+// ---------------------------------------------------------------------------
+let apiOrigin = ''
+
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.txt': 'text/plain; charset=utf-8',
+}
+
+function installAppProtocol(webDist: string) {
+  protocol.handle('app', (request) => {
+    const url = new URL(request.url)
+    const pathname = decodeURIComponent(url.pathname)
+    if (pathname.startsWith('/api/')) {
+      // 转发到本机 api：保留方法/头/流式 body（AI 对话 SSE 依赖流式透传）。
+      const headers = new Headers(request.headers)
+      headers.delete('host')
+      headers.delete('origin')
+      headers.delete('referer')
+      return fetch(`${apiOrigin}${pathname}${url.search}`, {
+        method: request.method,
+        headers,
+        body: request.body ?? undefined,
+        ...(request.body ? { duplex: 'half' } : {}),
+      }).catch((error) => {
+        log(`api 转发失败 ${pathname}：${String(error)}`)
+        return new Response(JSON.stringify({ error: '本地服务暂时不可用' }), {
+          status: 502,
+          headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        })
+      })
+    }
+    const relative = pathname.replace(/^\/+/, '')
+    const safe = path.normalize(relative).replace(/^([.][.][\\/])+/, '')
+    let file = safe ? path.join(webDist, safe) : ''
+    const normalizedRoot = path.normalize(webDist)
+    if (!file.startsWith(normalizedRoot) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+      // SPA 无路由：路径缺失或非常规扩展一律回首页
+      file = path.join(normalizedRoot, 'index.html')
+    }
+    const type = MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream'
+    return new Response(readFileSync(file), { status: 200, headers: { 'Content-Type': type } })
+  })
+}
 
 // ---------------------------------------------------------------------------
 // 全局句柄
@@ -224,6 +291,34 @@ function startCollector(apiPort: number, collectorPort: number) {
 }
 
 // ---------------------------------------------------------------------------
+// 系统代理：Chromium 按 OS 设置解析（win 注册表 / mac scutil），注入 api 子进程。
+// Node 的 fetch 不读系统代理，AI 上游在代理环境下会全部超时。
+// resolveProxy 在个别配置下会给 DIRECT：Windows 再读 WinINET 注册表兜底。
+// ---------------------------------------------------------------------------
+async function resolveSystemProxy(): Promise<string | null> {
+  const fromChromium = await session.defaultSession.resolveProxy('https://api.openai.com/v1/models').catch(() => '')
+  const match = /PROXY\s+([^\s;]+)/i.exec(fromChromium)
+  if (match) return `http://${match[1]}`
+  if (process.platform === 'win32') {
+    // reg query 无第三方依赖且同步毫秒级；ProxyEnable=1 时取 ProxyServer
+    try {
+      const enabled = spawnSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings', '/v', 'ProxyEnable'], { encoding: 'utf8' })
+      if (!/0x1/i.test(String(enabled.stdout))) return null
+      const server = spawnSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings', '/v', 'ProxyServer'], { encoding: 'utf8' })
+      const found = /ProxyServer\s+REG_SZ\s+(\S+)/.exec(String(server.stdout))
+      if (found) {
+        // "host:port" 或 "http=host:port;https=host:port" 两种形态
+        const https = /https=([^\s;]+)/.exec(found[1])
+        return `http://${https ? https[1] : found[1]}`
+      }
+    } catch {
+      // 注册表读取失败按无代理处理
+    }
+  }
+  return null
+}
+
+// ---------------------------------------------------------------------------
 // 后端栈：内嵌 PG + api 子进程
 // ---------------------------------------------------------------------------
 async function startBackend(): Promise<string> {
@@ -255,6 +350,9 @@ async function startBackend(): Promise<string> {
     : path.join(import.meta.dirname, '..', '..', 'api', 'drizzle')
 
   log(`启动 api 子进程：127.0.0.1:${apiPort}`)
+  const proxyUrl = await resolveSystemProxy()
+  if (proxyUrl) log(`系统代理 ${proxyUrl}（AI 上游走代理，本地回环直连）`)
+  else log('未检测到系统代理，AI 上游直连')
   apiChild = spawn(process.execPath, [apiBundle], {
     cwd: path.dirname(apiBundle),
     env: {
@@ -269,6 +367,9 @@ async function startBackend(): Promise<string> {
       COLLECTOR_INTERNAL_URL: `http://127.0.0.1:${collectorPort}`,
       RESUME_STRATEGY_ENABLED: 'true',
       SCORING_ENABLED: 'true',
+      // 本地回环绝不走代理（api→collector 同机调用）
+      NO_PROXY: '127.0.0.1,localhost', no_proxy: '127.0.0.1,localhost',
+      ...(proxyUrl ? { HTTPS_PROXY: proxyUrl, HTTP_PROXY: proxyUrl } : {}),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     windowsHide: true,
@@ -278,6 +379,9 @@ async function startBackend(): Promise<string> {
   apiChild.on('exit', (code) => {
     if (!shuttingDown) log(`api 进程意外退出（code=${code}）`)
   })
+
+  apiOrigin = `http://127.0.0.1:${apiPort}`
+  installAppProtocol(webDist)
 
   startCollector(apiPort, collectorPort)
 
@@ -370,8 +474,8 @@ async function teardown(): Promise<void> {
 app.whenReady().then(async () => {
   try {
     backendStartup = startBackend()
-    const url = await backendStartup
-    createWindow(url)
+    await backendStartup
+    createWindow(`${APP_ORIGIN}/`)
   } catch (error) {
     log(`启动失败：${error instanceof Error ? error.stack : String(error)}`)
     dialog.showErrorBox(

@@ -301,7 +301,7 @@ export function AssistantPanel() {
           <div className="flex flex-col items-center gap-2 py-10 text-center">
             <Sparkles className="size-6 text-muted-foreground" />
             <p className="text-sm font-medium">{settings?.enabled ? '未配置模型' : 'AI 对话尚未启用'}</p>
-            <p className="text-xs text-muted-foreground">模型与 Key 由服务器管理员配置</p>
+            <p className="text-xs text-muted-foreground">在「设置 → AI 配置」中添加服务商与模型后即可对话</p>
           </div>
         ) : messages.length === 0 ? (
           <div className="flex flex-col items-center gap-2 py-10 text-center">

@@ -13,6 +13,7 @@ import {
   testModelConnection,
 } from '@/lib/settingsApi'
 import { cn } from '@/lib/utils'
+import { CUSTOM_PRESET_ID, findPreset, PROVIDER_PRESETS, type ProviderPreset } from '@/lib/providerPresets'
 import type {
   AIModelCapabilities,
   AIModelPricing,
@@ -89,6 +90,8 @@ interface DraftProvider {
   savedApiKey: string
   enabled: boolean
   defaultHeaders: Record<string, string>
+  /** 来源预设建议的默认最大输出 token（拉取模型导入时用），不提交 */
+  suggestedMaxTokens?: number
   models: DraftModel[]
 }
 
@@ -152,16 +155,22 @@ function uniqueModelId(name: string, taken: Set<string>): string {
   return `${base}-${suffix}`
 }
 
-function createModel(id: string, label: string, model: string): DraftModel {
+function createModel(id: string, label: string, model: string, maxCompletionTokens = 2000): DraftModel {
   return {
     key: nextKey('model'),
     id,
     label,
     model,
-    maxCompletionTokens: '2000',
+    maxCompletionTokens: String(maxCompletionTokens),
     capabilities: { streaming: true, usage: true, reasoning: false, jsonSchema: false, maxTokensField: 'max_completion_tokens' },
     pricing: { ...EMPTY_PRICING },
   }
+}
+
+/** 已填服务商与哪个预设匹配（协议 + 根地址一致）：卡片上据此展示「获取密钥」入口。 */
+function presetForProvider(provider: { protocol: string; baseUrl: string }): ProviderPreset | null {
+  const base = provider.baseUrl.trim().replace(/\/+$/, '')
+  return PROVIDER_PRESETS.find((preset) => preset.protocol === provider.protocol && preset.baseUrl === base) ?? null
 }
 
 function toDraft(ai: AISettingsInput): AIDraft {
@@ -525,6 +534,7 @@ export function AiSettingsGroup() {
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string; detail: string[] } | null>(null)
   const [tests, setTests] = useState<Record<string, TestState>>({})
   const [pickers, setPickers] = useState<Record<string, PickerState>>({})
+  const [newProviderPreset, setNewProviderPreset] = useState(CUSTOM_PRESET_ID)
 
   const load = useCallback(async () => {
     try {
@@ -575,7 +585,8 @@ export function AiSettingsGroup() {
     }))
   }
 
-  const addProvider = () => {
+  const addProvider = (presetId: string) => {
+    const preset = findPreset(presetId)
     updateDraft((current) => ({
       ...current,
       providers: [
@@ -583,17 +594,19 @@ export function AiSettingsGroup() {
         {
           key: nextKey('provider'),
           id: nextProviderId(current.providers),
-          label: '新服务商',
-          protocol: 'openai-completions',
-          baseUrl: '',
+          label: preset?.label ?? '新服务商',
+          protocol: preset?.protocol ?? 'openai-completions',
+          baseUrl: preset?.baseUrl ?? '',
           apiKey: '',
           savedApiKey: '',
           enabled: true,
-          defaultHeaders: {},
+          defaultHeaders: preset?.defaultHeaders ? { ...preset.defaultHeaders } : {},
+          suggestedMaxTokens: preset?.suggestedMaxCompletionTokens,
           models: [],
         },
       ],
     }))
+    setNewProviderPreset(CUSTOM_PRESET_ID)
   }
 
   const removeProvider = (provider: DraftProvider) => {
@@ -666,7 +679,7 @@ export function AiSettingsGroup() {
     }
     setPickers((current) => ({ ...current, [provider.key]: { loading: true } }))
     try {
-      const result = await fetchProviderModels({ protocol: provider.protocol, baseUrl, apiKey })
+      const result = await fetchProviderModels({ protocol: provider.protocol, baseUrl, apiKey, defaultHeaders: provider.defaultHeaders })
       const existing = new Set(provider.models.map((model) => model.model))
       const candidates = [...new Set(result.models)]
         .filter((name) => !existing.has(name))
@@ -723,7 +736,7 @@ export function AiSettingsGroup() {
           const added = selected.map((candidate) => {
             const id = uniqueModelId(candidate.name, taken)
             taken.add(id)
-            return createModel(id, candidate.name, candidate.name)
+            return createModel(id, candidate.name, candidate.name, provider.suggestedMaxTokens ?? 2000)
           })
           return { ...provider, models: [...provider.models, ...added] }
         }),
@@ -752,6 +765,8 @@ export function AiSettingsGroup() {
       setTests({})
       setPickers({})
       setMessage({ tone: 'ok', text: '已保存 AI 设置。', detail: [] })
+      // 新手引导卡据此重查完成状态
+      window.dispatchEvent(new CustomEvent('strata:settings-saved'))
       setBudget(await getBudgetStatus().catch(() => null))
     } catch (error) {
       if (error instanceof SettingsApiError) {
@@ -890,13 +905,30 @@ export function AiSettingsGroup() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="text-sm font-medium">服务商与模型</h4>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">每个服务商一套协议与密钥；模型 id 全局唯一，可直接用于上面的模型选择。</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">选择预设后只需填密钥，再拉取模型列表勾选导入；自定义入口保留全部字段。</p>
           </div>
-          <Button variant="outline" size="sm" onClick={addProvider}><Plus />新增服务商</Button>
+          <div className="flex items-center gap-2">
+            <Select value={newProviderPreset} onValueChange={(value) => { if (value) setNewProviderPreset(value) }}>
+              <SelectTrigger aria-label="选择服务商预设" className="h-8 w-60 text-xs">
+                <SelectValue>
+                  {(current: string) => current === CUSTOM_PRESET_ID
+                    ? '自定义（手动填协议与根地址）'
+                    : PROVIDER_PRESETS.find((preset) => preset.id === current)?.label ?? current}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {PROVIDER_PRESETS.map((preset) => (
+                  <SelectItem key={preset.id} value={preset.id}>{preset.label}</SelectItem>
+                ))}
+                <SelectItem value={CUSTOM_PRESET_ID}>自定义（手动填协议与根地址）</SelectItem>
+              </SelectContent>
+            </Select>
+            <Button variant="outline" size="sm" onClick={() => addProvider(newProviderPreset)}><Plus />新增服务商</Button>
+          </div>
         </div>
         {draft.providers.length === 0 && (
           <p className="rounded-lg border border-dashed p-4 text-xs text-muted-foreground">
-            还没有服务商。新增后填写协议、API 根地址与密钥，再添加或拉取模型。
+            还没有服务商。从右侧选一个预设（如 DeepSeek 或 OpenCode Go），新增后填入密钥，点「拉取模型列表」勾选导入即可。
           </p>
         )}
         {draft.providers.map((provider) => {
@@ -910,6 +942,19 @@ export function AiSettingsGroup() {
                   <p className="truncate text-sm font-medium">{provider.label.trim() || '未命名服务商'}</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {provider.models.length} 个模型 · {provider.enabled ? '已启用' : '已停用'}
+                    {presetForProvider(provider) && (
+                      <>
+                        {' · '}
+                        <a
+                          href={presetForProvider(provider)!.keyUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="underline underline-offset-2 hover:text-foreground"
+                        >
+                          获取密钥
+                        </a>
+                      </>
+                    )}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">

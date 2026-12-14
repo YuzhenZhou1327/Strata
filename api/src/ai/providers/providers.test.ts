@@ -187,3 +187,58 @@ test('anthropic streamChat 归一化事件流并在 message_stop 汇总 usage', 
     globalThis.fetch = original
   }
 })
+
+test('defaultHeaders 的 {{conversation}} 占位符按会话展开（OpenCode Go 粘性路由头）', async () => {
+  const original = globalThis.fetch
+  const seen: Record<string, Record<string, string>> = {}
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    seen.openai = init?.headers as Record<string, string>
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }), { status: 200 })
+  }) as typeof fetch
+  try {
+    await openaiAdapter.completeChat({
+      entry: entry({ defaultHeaders: { 'x-opencode-session': '{{conversation}}', 'x-opencode-client': 'Strata' } }),
+      messages: [{ role: 'user', content: 'q' }],
+      sessionKey: 'conv-42',
+    })
+    assert.equal(seen.openai['x-opencode-session'], 'conv-42')
+    assert.equal(seen.openai['x-opencode-client'], 'Strata')
+  } finally {
+    globalThis.fetch = original
+  }
+
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    seen.anthropic = init?.headers as Record<string, string>
+    return new Response(JSON.stringify({ content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200 })
+  }) as typeof fetch
+  try {
+    await anthropicAdapter.completeChat({
+      entry: entry({ protocol: 'anthropic-messages', defaultHeaders: { 'x-opencode-session': '{{conversation}}' } }),
+      messages: [{ role: 'user', content: 'q' }],
+      sessionKey: 'conv-42',
+    })
+    assert.equal(seen.anthropic['x-opencode-session'], 'conv-42')
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('listModels 无会话键时占位符展开为随机 UUID（网关要求头存在）', async () => {
+  const original = globalThis.fetch
+  let sessionHeader = ''
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    sessionHeader = (init?.headers as Record<string, string>)['x-opencode-session']
+    return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 })
+  }) as typeof fetch
+  try {
+    const models = await openaiAdapter.listModels({
+      baseUrl: 'https://opencode.ai/inference/go/v1',
+      apiKey: 'k',
+      defaultHeaders: { 'x-opencode-session': '{{conversation}}' },
+    })
+    assert.deepEqual(models, ['m1'])
+    assert.match(sessionHeader, /^[0-9a-f-]{36}$/)
+  } finally {
+    globalThis.fetch = original
+  }
+})

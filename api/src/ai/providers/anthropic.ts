@@ -4,6 +4,7 @@
 import type { TokenUsage } from '../pricing'
 import { sseDataChunks } from './sse'
 import {
+  resolveDynamicHeaders,
   trimSlash,
   type ChatRequest,
   type CompletionOutcome,
@@ -19,12 +20,12 @@ function anthropicBase(baseUrl: string): string {
   return /\/v\d+$/.test(trimmed) ? trimmed : `${trimmed}/v1`
 }
 
-function headers(entry: ChatRequest['entry'], input?: { apiKey?: string }) {
+function headers(entry: ChatRequest['entry'], input?: { apiKey?: string; sessionKey?: string }) {
   return {
     'Content-Type': 'application/json',
     'x-api-key': input?.apiKey ?? entry.apiKey,
     'anthropic-version': ANTHROPIC_VERSION,
-    ...(entry.defaultHeaders ?? {}),
+    ...resolveDynamicHeaders(entry.defaultHeaders, input?.sessionKey),
   }
 }
 
@@ -85,7 +86,7 @@ export const anthropicAdapter: ProviderAdapter = {
     }
     const resp = await fetch(`${anthropicBase(req.entry.baseUrl)}/messages`, {
       method: 'POST',
-      headers: headers(req.entry),
+      headers: headers(req.entry, { sessionKey: req.sessionKey }),
       body: JSON.stringify(body),
       ...(req.signal ? { signal: req.signal } : {}),
     })
@@ -130,7 +131,7 @@ export const anthropicAdapter: ProviderAdapter = {
     }
     const resp = await fetch(`${anthropicBase(req.entry.baseUrl)}/messages`, {
       method: 'POST',
-      headers: headers(req.entry),
+      headers: headers(req.entry, { sessionKey: req.sessionKey }),
       body: JSON.stringify(body),
       ...(req.signal ? { signal: req.signal } : {}),
     })
@@ -155,7 +156,7 @@ export const anthropicAdapter: ProviderAdapter = {
 
   async listModels(input: ListModelsInput): Promise<string[]> {
     const resp = await fetch(`${anthropicBase(input.baseUrl)}/models`, {
-      headers: { 'x-api-key': input.apiKey, 'anthropic-version': ANTHROPIC_VERSION, ...(input.defaultHeaders ?? {}) },
+      headers: { 'x-api-key': input.apiKey, 'anthropic-version': ANTHROPIC_VERSION, ...resolveDynamicHeaders(input.defaultHeaders, undefined) },
     })
     if (!resp.ok) throw new Error(`HTTP_${resp.status}: ${(await resp.text().catch(() => '')).slice(0, 200)}`)
     const body = (await resp.json().catch(() => ({}))) as { data?: { id?: string }[] }

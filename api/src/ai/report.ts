@@ -367,6 +367,8 @@ async function runReport(id: string) {
       entry,
       maxCompletionTokens: MAX_COMPLETION_TOKENS,
       reasoningEffort: 'low',
+      // 单次任务的粘性会话键（聚合网关如 OpenCode Go 需要）
+      sessionKey: randomUUID(),
       responseFormat: entry.capabilities.jsonSchema
         ? { type: 'json_schema', json_schema: { name: 'resume_strategy', strict: true, schema: reportJsonSchema() } }
         : undefined,

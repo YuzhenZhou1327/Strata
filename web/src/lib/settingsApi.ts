@@ -78,6 +78,8 @@ export function fetchProviderModels(input: {
   protocol: ProviderProtocol
   baseUrl: string
   apiKey: string
+  /** 预设带来的固定请求头（如 OpenCode Go 的 x-opencode-session 占位符），api 端展开 */
+  defaultHeaders?: Record<string, string>
 }): Promise<{ models: string[] }> {
   return request<{ models: string[] }>('/settings/ai/models', write('POST', input))
 }
