@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { eq, sql } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
+import { migrationsFolder } from './migrations-folder'
 
 const testUrl = new URL(process.env.DATABASE_URL!)
 testUrl.pathname = '/nextcareer_m5_test'
@@ -14,7 +15,7 @@ const { addFeedback } = await import('./feedback')
 const JOB_ID = '00000000-0000-4000-8000-00000000e501'
 
 before(async () => {
-  await migrate(db, { migrationsFolder: '/app/api/drizzle' })
+  await migrate(db, { migrationsFolder: migrationsFolder })
   await db.insert(schema.jobs).values({
     id: JOB_ID, title: '虚构岗位', company: '虚构公司', location: '上海', source: 'fake', sourceUrl: 'https://example.com/job', description: '虚构 JD', dedupKey: 'fake-feedback-job',
   })

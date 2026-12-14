@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 import { Hono } from 'hono'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
+import { migrationsFolder } from '../migrations-folder'
 
 const testUrl = new URL(process.env.DATABASE_URL!)
 testUrl.pathname = '/nextcareer_m5_test'
@@ -14,7 +15,7 @@ const { questionsRoute } = await import('./questions')
 const QUESTION_ID = '00000000-0000-4000-8000-00000000d601'
 
 before(async () => {
-  await migrate(db, { migrationsFolder: '/app/api/drizzle' })
+  await migrate(db, { migrationsFolder: migrationsFolder })
 })
 
 beforeEach(async () => {

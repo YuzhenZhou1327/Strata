@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { after, before, beforeEach, test } from 'node:test'
 import { eq } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
+import { migrationsFolder } from '../migrations-folder'
 
 const testUrl = new URL(process.env.DATABASE_URL!)
 testUrl.pathname = '/nextcareer_m5_test'
@@ -18,7 +19,7 @@ const JOB = { id: JOB_ID, title: '虚构 AI 产品经理', company: '虚构公�
 const PREFS = { industries: [], roles: [], locations: [], salaryMin: null, keywordsInclude: [], keywordsExclude: [], experienceMin: null, backgroundText: '虚构简历正文' }
 
 before(async () => {
-  await migrate(db, { migrationsFolder: '/app/api/drizzle' })
+  await migrate(db, { migrationsFolder: migrationsFolder })
 })
 
 beforeEach(async () => {

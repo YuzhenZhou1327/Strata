@@ -32,6 +32,13 @@ backups/
 ops/logs/
 ops/.daily.lock
 
+# Local dev runtime data (embedded postgres / uploads)
+.dev-data/
+
+# DSH session memory & harness worktrees
+dsh.md
+.agents/
+
 # Database files and exports (schema and migrations remain tracked)
 *.dump
 *.backup

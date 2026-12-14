@@ -1,0 +1,15 @@
+packages:
+  - web
+  - api
+  - desktop
+
+# 允许执行 postinstall 的依赖：
+# - @embedded-postgres/* 需要重建 PG 二进制目录内的符号链接（npm tarball 不支持 symlink）
+# - esbuild 安装平台二进制
+onlyBuiltDependencies:
+  - '@embedded-postgres/windows-x64'
+  - '@embedded-postgres/darwin-x64'
+  - '@embedded-postgres/darwin-arm64'
+  - '@embedded-postgres/linux-x64'
+  - '@embedded-postgres/linux-arm64'
+  - esbuild

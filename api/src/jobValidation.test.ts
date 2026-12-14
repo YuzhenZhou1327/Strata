@@ -4,6 +4,7 @@ import { once } from 'node:events'
 import { after, before, test } from 'node:test'
 import { eq } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
+import { migrationsFolder } from './migrations-folder'
 import { Hono } from 'hono'
 
 const testUrl = new URL(process.env.DATABASE_URL!)
@@ -57,7 +58,7 @@ const server = createServer((req, res) => {
 let baseUrl = ''
 
 before(async () => {
-  await migrate(db, { migrationsFolder: '/app/api/drizzle' })
+  await migrate(db, { migrationsFolder: migrationsFolder })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const address = server.address()

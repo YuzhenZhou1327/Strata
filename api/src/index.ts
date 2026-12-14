@@ -1,8 +1,8 @@
-import { fileURLToPath } from 'node:url'
 import { serve } from '@hono/node-server'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 import { Hono } from 'hono'
 import { db } from './db'
+import { migrationsFolder } from './migrations-folder'
 import { attachmentsRoute } from './routes/attachments'
 import { aiRoute } from './routes/ai'
 import { collectionRoute } from './routes/collection'
@@ -37,7 +37,6 @@ app.route('/api/reports', reportsRoute)
 app.route('/api/export', exportRoute)
 app.route('/internal', internalRoute)
 
-const migrationsFolder = fileURLToPath(new URL('../drizzle', import.meta.url))
 await migrate(db, { migrationsFolder })
 
 const port = Number(process.env.PORT ?? 3001)

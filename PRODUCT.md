@@ -18,7 +18,7 @@ Strata 跬步（简称 S）是长期职业资产积累与管理工作台，覆�
 
 ## 数据与隐私边界
 
-公开仓库同时提供默认虚构 Demo 和通用私有化部署能力。Demo 编辑只保存在当前浏览器；私有化部署使用部署者自己的 `.env`、PostgreSQL 和附件卷。公开仓库不包含开发者的真实简历、灵感、反馈、会话、数据库导出、运行日志或密钥。
+公开仓库同时提供默认虚构 Demo 和本地运行能力。Demo 编辑只保存在当前浏览器；本地运行使用自己的 PostgreSQL 数据与附件目录，模型密钥保存在应用内设置栏。公开仓库不包含开发者的真实简历、灵感、反馈、会话、数据库导出、运行日志或密钥。
 
 ## 一致性规则
 
@@ -29,4 +29,4 @@ Strata 跬步（简称 S）是长期职业资产积累与管理工作台，覆�
 
 ## 技术与验证
 
-React、TypeScript、Vite、Tailwind、Hono、Drizzle、PostgreSQL、TipTap、Python 采集器、Docker Compose。测试使用虚构数据、隔离数据库和 fake provider，分别验证 Demo 与真实 UI＋数据库闭环。
+React、TypeScript、Vite、Tailwind、Hono、Drizzle、PostgreSQL、TipTap、Python 采集器、Electron 桌面应用与内嵌 PostgreSQL。测试使用虚构数据、隔离数据库和 fake provider，分别验证 Demo 与真实 UI＋数据库闭环。

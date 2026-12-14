@@ -8,7 +8,7 @@
 
 Strata 是一个面向长期职业发展的个人工作台，帮助你记录工作经历、沉淀专业思考、积累个人能力，让每一次实践与思考都能成为未来可以复用的资产。
 
-[功能介绍](#功能介绍) · [岗位流](#岗位流) · [工作台设置](#工作台设置) · [快速体验](#快速体验) · [私有部署](#私有部署与数据保存) · [配置 AI](#配置-ai-对话) · [技术方案](#技术方案) · [版本演进](#版本演进) · [未来规划](#未来规划)
+[功能介绍](#功能介绍) · [岗位流](#岗位流) · [工作台设置](#工作台设置) · [快速体验](#快速体验) · [本地运行](#本地运行与数据保存) · [配置 AI](#配置-ai-对话) · [技术方案](#技术方案) · [版本演进](#版本演进) · [未来规划](#未来规划)
 
 ![Strata 工作台全景：项目库与 AI 助手复盘评测决策](docs/images/overview.png)
 
@@ -130,7 +130,7 @@ Strata，意为地层。每一层都有自己的形成过程，记录着不同�
 
 #### 如何设置并获取岗位
 
-> 公开 Demo 仅模拟采集，不会访问招聘网站。完成[私有部署](#私有部署与数据保存)后，即可在自己的电脑上按需采集。
+> 公开 Demo 仅模拟采集，不会访问招聘网站。完成[本地运行](#本地运行与数据保存)后，即可在自己的电脑上按需采集。
 
 1. **设置求职偏好**。打开「岗位流 → 推荐设置」，填写目标职能、意向城市和个人背景。目标职能决定搜索关键词，个人背景帮助模型判断你与岗位的匹配程度。
 2. **确认搜索城市**。首次使用时，展开下方配置，将示例保存到本地。示例只从猎聘搜索北京和上海的岗位，可按需修改城市。
@@ -199,7 +199,7 @@ rate_limit:
 
 「设置 → AI 设置」显示当前服务商、模型和历史记录策略。「关于」可查看版本号和更新记录。
 
-Demo 使用模拟回复。要接入真实模型，请先完成[私有部署](#私有部署与数据保存)，再修改服务端配置。新会话可以选择模型，已有会话沿用原模型。岗位评分和简历方向建议始终使用默认配置。
+Demo 使用模拟回复。要接入真实模型，请先完成[本地运行](#本地运行与数据保存)。模型服务与密钥正在迁移到应用内设置栏（见 `desktop/`），新会话可以选择模型，已有会话沿用原模型。
 
 <details>
 <summary>配置单个模型</summary>
@@ -260,7 +260,7 @@ AI_PRICE_MODEL_X_CACHE_WRITE_1H_CNY_PER_MTOK: ${AI_PRICE_MODEL_X_CACHE_WRITE_1H_
 
 ## 快速体验
 
-下载并解压源码，打开包含 `package.json` 和 `docker-compose.yml` 的文件夹，在这里打开终端。以下两种启动方式任选一种。
+下载并解压源码，打开仓库根目录（包含 `package.json`），在这里打开终端。以下两种启动方式任选一种。
 
 **只想先试用**，安装 [Node.js](https://nodejs.org/) 22.12 或更高版本即可。无需数据库、Docker 或模型密钥。
 
@@ -286,33 +286,29 @@ npm run preview --workspace web -- --host 127.0.0.1 --port 4188
 
 Demo 使用虚构数据和模拟 AI，修改只保存在当前浏览器。点击「重置」会清除你的修改。准备长期记录时，请使用下面的方式。
 
-## 私有部署与数据保存
+## 本地运行与数据保存
 
-安装并启动 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，或使用已安装 Docker Compose 的 Docker 环境。数据库会随应用一起启动，无需单独安装。
+> Strata 正在从 Docker Compose 部署迁移为桌面应用（Windows / macOS，见 `desktop/`，构建中）。在安装包发布之前，仓库保留本地开发运行方式；普通用户请等待发布页。
 
-1. 在项目根目录复制一份 `.env.example`，将副本命名为 `.env`。已有配置时直接编辑，避免覆盖。
-2. 用文本编辑器打开 `.env`，修改下表中的值并保存。
-3. 在项目根目录运行启动命令。
+### 开发运行
 
-| 配置项 | 填什么 |
-| --- | --- |
-| `AUTH_USER` | 浏览器登录用户名，自行设置。 |
-| `AUTH_PASS` | 浏览器登录密码，替换模板中的示例值。 |
-| `DB_PASSWORD` | 数据库专用密码，建议使用随机长字母数字串，与登录密码分开。 |
-| `MOONSHOT_API_KEY` | 暂时不用 AI 时清空示例值，保留 `MOONSHOT_API_KEY=`。 |
+需要 Node.js ≥ 22 与 pnpm（npm 亦可）。首次运行：
 
 ```bash
-docker compose up -d --build
+pnpm install
+pnpm dev:db      # 终端 1：启动内嵌 PostgreSQL（数据在 .dev-data/pg，Ctrl+C 停止）
+pnpm dev:api     # 终端 2：启动 API（127.0.0.1:3001，首次启动自动建表）
+pnpm dev:web     # 终端 3：启动 Web 开发服务器
 ```
 
-打开 [http://localhost](http://localhost)，输入刚才设置的 `AUTH_USER` 和 `AUTH_PASS`。首次启动时数据库会自动建表。首次打开岗位流时列表为空，请参照[如何设置并获取岗位](#如何设置并获取岗位)完成首次采集。
+连接串等开发配置取自根目录 `.env`（参考 `.env.example` 复制）。岗位采集器是独立 Python 服务，开发时在 `collector/` 目录用 `python -m src.service` 启动（设置 `API_BASE=http://127.0.0.1:3001`）。
 
-- **停止与重启**　运行 `docker compose stop` 停止，运行 `docker compose start` 重新打开。数据库和附件保存在 Docker 数据卷中，请勿删除数据卷。
-- **网页打不开**　先运行 `docker compose ps` 查看服务状态。若 80 端口被占用，在 `.env` 中设置 `WEB_PORT=8080`，运行 `docker compose up -d`，再访问 [http://localhost:8080](http://localhost:8080)。若返回 403，检查本机 Docker 网关是否在 [Nginx 访问名单](web/nginx.private.conf)内。
+- **数据保存**　数据库与附件都在 `.dev-data/`（已被 git 忽略），删除即重置，请自行备份。
+- **桌面应用**　`desktop/`（构建中）：内置 PostgreSQL 与设置栏，数据保存在系统用户目录而非安装目录。
 
 ## 技术方案
 
-Strata 面向个人使用。Web 和 API 放在同一个 npm 工作区，岗位采集器独立运行。私有部署由 Docker Compose 启动 Web、API、PostgreSQL 和采集服务。浏览器通过 Nginx 访问页面及 `/api`，由后端统一处理数据读写和模型调用。
+Strata 面向个人使用。Web 和 API 放在同一个 pnpm 工作区，岗位采集器独立运行。本地与桌面形态由内嵌 PostgreSQL（embedded-postgres）提供数据库，Hono API 同时托管静态页面与 `/api`；桌面应用（Electron，`desktop/`）负责编排数据库、API 与采集服务。
 
 | 想改什么 | 当前实现 | 从哪里开始 |
 | --- | --- | --- |
@@ -322,7 +318,7 @@ Strata 面向个人使用。Web 和 API 放在同一个 npm 工作区，岗位�
 | 字段、关联和附件 | PostgreSQL 16 与 Drizzle ORM，数据库和附件分别使用持久卷 | `db/schema.ts`、`api/drizzle/`、`api/src/storage.ts` |
 | 模型接入与成本 | 模型目录、流式对话、上下文选择、价格与预算检查 | `api/src/ai/` 下的 `modelCatalog.ts`、`chat.ts`、`context.ts`、`pricing.ts`、`budget.ts` |
 | 岗位来源与评分 | Python 3.12、HTTPX、YAML 负责采集，后端执行评分 | `collector/config.yaml`、`collector/src/sources/`、`api/src/scoring.ts`、`api/src/llm/scorer.ts` |
-| 部署与访问 | Docker Compose、Nginx、Basic Auth | `docker-compose.yml`、`web/nginx.private.conf`、`.env.example` |
+| 部署与访问 | Electron 桌面应用、内嵌 PostgreSQL、pnpm 工作区 | `desktop/`、`.env.example` |
 
 ## 版本演进
 

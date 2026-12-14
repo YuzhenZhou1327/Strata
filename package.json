@@ -2,19 +2,25 @@
   "name": "strata",
   "private": true,
   "version": "0.5.0",
-  "description": "Strata 跬步 · 虚构 Demo 与通用私有化部署",
+  "description": "Strata 跬步 · 个人职业资产工作台（桌面应用）",
+  "engines": {
+    "node": ">=22"
+  },
   "workspaces": [
     "web",
-    "api"
+    "api",
+    "desktop"
   ],
   "scripts": {
-    "dev": "npm run dev --workspace web",
-    "dev:web": "npm run dev --workspace web",
-    "dev:api": "npm run dev --workspace api",
-    "build": "npm run build --workspace web",
-    "lint": "npm run lint --workspace web",
-    "preview": "npm run preview --workspace web",
-    "seed": "npm run seed --workspace api",
-    "migrate:generate": "npm run migrate:generate --workspace api"
+    "dev": "pnpm run dev:web",
+    "dev:db": "node desktop/scripts/dev-db.mjs",
+    "dev:api": "pnpm --filter ./api dev",
+    "dev:web": "pnpm --filter ./web dev",
+    "build": "pnpm --filter ./web build",
+    "lint": "pnpm --filter ./web lint",
+    "preview": "pnpm --filter ./web preview",
+    "seed": "pnpm --filter ./api seed",
+    "test": "pnpm --filter ./api test",
+    "migrate:generate": "pnpm --filter ./api migrate:generate"
   }
 }

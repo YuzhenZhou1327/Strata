@@ -1,0 +1,12 @@
+{
+  "name": "strata-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev:db": "node scripts/dev-db.mjs"
+  },
+  "dependencies": {
+    "embedded-postgres": "19.0.0-beta.20"
+  }
+}
