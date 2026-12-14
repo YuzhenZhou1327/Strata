@@ -106,18 +106,22 @@ test('默认与备选创建使用服务端目录，伪造 model/base URL 不生�
   }
 })
 
-test('白名单外、未配置、禁用、价格缺失与能力不支持均不能创建', async () => {
+test('白名单外、未配置、禁用、能力不支持均不能创建；缺价格不再拒用', async () => {
   await assert.rejects(createConversation('not-in-catalog'), /MODEL_NOT_AVAILABLE/)
   process.env.FAKE_OTHER_API_KEY = ''
   await assert.rejects(createConversation('fake-other'), /MODEL_NOT_CONFIGURED/)
   process.env.FAKE_OTHER_API_KEY = 'fake-other-key'
+  // M1 起价格不再是使用门槛（缺失走保守计费），删除价格后仍可创建
   delete process.env.AI_PRICE_FAKE_OTHER_OUTPUT_CNY_PER_MTOK
-  await assert.rejects(createConversation('fake-other'), /MODEL_PRICE_MISSING/)
+  const unpriced = await createConversation('fake-other')
+  assert.equal(unpriced.model, 'fake-other')
+  await db.delete(schema.conversations).where(eq(schema.conversations.id, unpriced.id))
   configureCatalog()
   const catalog = JSON.parse(process.env.AI_CHAT_MODEL_CATALOG_JSON!)
+  // M1 起禁用的旧版条目直接不进目录（等价于不存在）
   catalog[0].enabled = false
   process.env.AI_CHAT_MODEL_CATALOG_JSON = JSON.stringify(catalog)
-  await assert.rejects(createConversation('fake-other'), /MODEL_DISABLED/)
+  await assert.rejects(createConversation('fake-other'), /MODEL_NOT_AVAILABLE/)
   catalog[0].enabled = true
   catalog[0].capabilities.streaming = false
   process.env.AI_CHAT_MODEL_CATALOG_JSON = JSON.stringify(catalog)

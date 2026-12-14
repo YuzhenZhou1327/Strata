@@ -14,7 +14,6 @@ import {
   releaseModelCall,
   reserveModelCall,
   settleModelCall,
-  usageFromOpenAI,
 } from './budget'
 import {
   assembleContext,
@@ -23,8 +22,11 @@ import {
   normalizeContextSelection,
   type ContextSelection,
 } from './context'
-import { estimateTokens } from './pricing'
+import { estimateTokens, type TokenUsage } from './pricing'
 import { getBudgetStatus } from './budget'
+import { catalogEntry, catalogEntryByModel, modelCatalog } from './modelCatalog'
+import { extractJson, providerAdapter } from './providers'
+import { getSettings } from '../settings/store'
 
 const MAX_COMPLETION_TOKENS = 4000
 const REPORT_DAILY_LIMIT = 3
@@ -208,6 +210,12 @@ async function currentReport() {
   return report ?? null
 }
 
+/** 报告模型：settings.reportModelId → defaultModelId → 目录第一个；每次现查。 */
+export function reportModelEntry() {
+  const settings = getSettings().ai
+  return catalogEntry(settings.reportModelId ?? settings.defaultModelId) ?? modelCatalog()[0] ?? null
+}
+
 export async function reportState() {
   const selection = await selectionForReports()
   const sources = await collectSources(selection)
@@ -231,7 +239,7 @@ export async function reportState() {
   const latestTask = [...all].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0] ?? null
   return {
     enabled: reportEnabled(),
-    modelConfigured: Boolean(process.env.MOONSHOT_API_KEY),
+    modelConfigured: Boolean(reportModelEntry()?.apiKey),
     current,
     generating: generating ?? null,
     latestTask,
@@ -326,7 +334,7 @@ async function runReport(id: string) {
   }
   let reservationId: string | null = null
   let upstreamAttempted = false
-  let usage: ReturnType<typeof usageFromOpenAI> = null
+  let usage: TokenUsage | null = null
   let status = 'done'
   let errorCode: string | null = null
   try {
@@ -345,39 +353,36 @@ async function runReport(id: string) {
       added_or_changed_job_ids: [...diff.added_job_ids, ...diff.changed_job_ids],
       removed_job_ids: diff.removed_job_ids,
     }
-    const apiKey = process.env.MOONSHOT_API_KEY
-    if (!apiKey) throw new Error('MODEL_NOT_CONFIGURED')
+    const entry = catalogEntryByModel(task.model)
+    if (!entry || !entry.enabled || !entry.apiKey) throw new Error('MODEL_NOT_CONFIGURED')
     const reservation = await reserveModelCall({
-      purpose: 'resume_strategy', provider: 'moonshot', model: task.model,
+      purpose: 'resume_strategy', provider: entry.provider, model: task.model,
       estimatedInputTokens: estimateTokens(JSON.stringify(prompt)), maxCompletionTokens: MAX_COMPLETION_TOKENS,
       businessId: id, requestId: randomUUID(),
     })
     reservationId = reservation.requestId
     await markModelCallRunning(reservationId)
-    const baseUrl = process.env.MOONSHOT_BASE_URL || 'https://api.moonshot.cn/v1'
     upstreamAttempted = true
-    const response = await fetch(`${baseUrl}/chat/completions`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: task.model, reasoning_effort: 'low', max_completion_tokens: MAX_COMPLETION_TOKENS,
-        response_format: { type: 'json_schema', json_schema: { name: 'resume_strategy', strict: true, schema: reportJsonSchema() } },
-        messages: [
-          { role: 'system', content: '根据岗位需求与个人真实资料规划 1–3 个方向性简历。每个方向给 2–3 个具体能力重点。证据原文必须逐字来自输入，禁止编造经历、数字或成果。返回完整结构化 JSON。' },
-          { role: 'user', content: JSON.stringify(prompt) },
-        ],
-      }),
+    const outcome = await providerAdapter(entry.protocol).completeChat({
+      entry,
+      maxCompletionTokens: MAX_COMPLETION_TOKENS,
+      reasoningEffort: 'low',
+      responseFormat: entry.capabilities.jsonSchema
+        ? { type: 'json_schema', json_schema: { name: 'resume_strategy', strict: true, schema: reportJsonSchema() } }
+        : undefined,
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
+      messages: [
+        { role: 'system', content: '根据岗位需求与个人真实资料规划 1–3 个方向性简历。每个方向给 2–3 个具体能力重点。证据原文必须逐字来自输入，禁止编造经历、数字或成果。返回完整结构化 JSON。' },
+        { role: 'user', content: JSON.stringify(prompt) },
+      ],
     })
-    const bodyText = await response.text()
-    let payload: { choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: unknown }
-    try { payload = JSON.parse(bodyText) as typeof payload } catch { payload = {} }
-    usage = usageFromOpenAI(payload)
-    if (!response.ok) throw new Error(`HTTP_${response.status}`)
-    if (payload.choices?.[0]?.finish_reason === 'length') {
+    usage = outcome.ok ? outcome.result.usage : null
+    if (!outcome.ok) throw new Error(`HTTP_${outcome.status}`)
+    if (outcome.result.finishReason === 'length') {
       status = 'truncated'
       errorCode = 'TRUNCATED'
     } else {
-      const parsed = JSON.parse(payload.choices?.[0]?.message?.content ?? '')
+      const parsed = JSON.parse(extractJson(outcome.result.content) ?? outcome.result.content)
       const report = validateReport(parsed, sources)
       await db.update(resumeStrategyReports).set({ report }).where(eq(resumeStrategyReports.id, id))
     }
@@ -413,7 +418,8 @@ async function generateReportAtomic(input?: { selection?: unknown; mode?: 'initi
   const hash = inputHash(selection, sources)
   const current = await currentReport()
   if (mode !== 'rebuild' && current?.inputHash === hash) return { noChange: true, report: current }
-  if (!process.env.MOONSHOT_API_KEY) throw new Error('MODEL_NOT_CONFIGURED')
+  const reportEntry = reportModelEntry()
+  if (!reportEntry || !reportEntry.enabled || !reportEntry.apiKey) throw new Error('MODEL_NOT_CONFIGURED')
   const [generating] = await db.select().from(resumeStrategyReports).where(eq(resumeStrategyReports.status, 'generating')).limit(1)
   if (generating) {
     if (generating.inputHash === hash) return { noChange: false, report: generating }
@@ -427,7 +433,7 @@ async function generateReportAtomic(input?: { selection?: unknown; mode?: 'initi
   const [task] = await db.insert(resumeStrategyReports).values({
     version, status: 'generating', generationMode: mode, inputHash: hash, selection,
     sourceJobIds: interested.map((job) => job.sourceId),
-    model: process.env.MOONSHOT_MODEL || 'kimi-k3.1-pro',
+    model: reportEntry.model,
   }).returning()
   await db.insert(reportSourceSnapshots).values(sources.map((source) => ({
     reportId: task.id, sourceType: source.sourceType, sourceId: source.sourceId,

@@ -3,7 +3,7 @@ import { asc, desc, eq } from 'drizzle-orm'
 import { conversations, messages } from '../../../db/schema'
 import { db } from '../db'
 import { getBudgetStatus } from '../ai/budget'
-import { publicModelCatalog } from '../ai/modelCatalog'
+import { catalogEntry, publicModelCatalog } from '../ai/modelCatalog'
 import { saveAIMessage } from '../ai/saveMessage'
 import {
   conversationDetails,
@@ -13,21 +13,23 @@ import {
   stopChat,
   updateConversationContext,
 } from '../ai/chat'
+import { getSettings } from '../settings/store'
 
 function chatEnabled(): boolean {
-  return process.env.AI_CHAT_ENABLED?.trim().toLowerCase() === 'true'
+  return getSettings().ai.enabled
 }
 
 export const aiRoute = new Hono()
   .get('/config', async (c) => {
-    const model = process.env.MOONSHOT_MODEL || 'kimi-k3.1-pro'
+    const settings = getSettings().ai
+    const entry = catalogEntry(settings.defaultModelId)
     return c.json({
-      provider: 'moonshot',
-      baseUrl: process.env.MOONSHOT_BASE_URL || 'https://api.moonshot.cn/v1',
-      model,
-      models: [model],
-      configured: Boolean(process.env.MOONSHOT_API_KEY),
-      enabled: chatEnabled(),
+      provider: entry?.provider ?? '',
+      baseUrl: entry?.baseUrl ?? '',
+      model: entry?.model ?? '',
+      models: entry ? [entry.model] : [],
+      configured: Boolean(entry?.apiKey),
+      enabled: settings.enabled,
       catalog: publicModelCatalog(),
       budget: await getBudgetStatus(),
     })

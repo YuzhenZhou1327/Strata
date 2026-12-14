@@ -1,6 +1,8 @@
-// M4 施工项 3：LLM 评分执行器（Moonshot/Kimi API；失败降级留空，永不阻塞采集与推送）
+// M4 施工项 3：LLM 评分执行器；失败降级留空，永不阻塞采集与推送
 // M4 修复批（2026-11-16）：预算闸门（默认只补未评分 + 单次硬上限 60）、
 // 干跑分解日志、per-job 失败明细、k3.1-pro + reasoning_effort=low 降本
+// M1 设置中心（2026-12）：模型来自设置栏（scoringModelId → defaultModelId → 目录第一个），
+// 经 provider 适配层调用（openai-completions / anthropic-messages）
 import { desc, eq, sql } from 'drizzle-orm'
 import { jobs } from '../../../db/schema'
 import { db } from '../db'
@@ -8,14 +10,14 @@ import {
   markModelCallRunning,
   reserveModelCall,
   settleModelCall,
-  usageFromOpenAI,
 } from '../ai/budget'
 import { estimateTokens } from '../ai/pricing'
+import { catalogEntry, modelCatalog, type ChatModelCatalogEntry } from '../ai/modelCatalog'
+import { extractJson, providerAdapter } from '../ai/providers'
+import { getSettings } from '../settings/store'
 import type { Prefs } from '../scoring'
 import { PROMPT_VERSION, systemPrompt, userPrompt } from './scorePrompt'
 
-const BASE_URL = process.env.MOONSHOT_BASE_URL || 'https://api.moonshot.cn/v1'
-const MODEL = process.env.MOONSHOT_MODEL || 'kimi-k3.1-pro'
 const REQUEST_TIMEOUT_MS = 45_000
 const MAX_COMPLETION_TOKENS = 1024
 const PACE_MS = 1000 // 串行低频发评；失败留待后续独立任务处理
@@ -59,6 +61,12 @@ export interface ScoreOutcome {
   error: string | null
 }
 
+/** 评分模型：settings.scoringModelId → defaultModelId → 目录第一个；每次现查（设置栏随时可改）。 */
+export function scoringModelEntry(): ChatModelCatalogEntry | null {
+  const settings = getSettings().ai
+  return catalogEntry(settings.scoringModelId ?? settings.defaultModelId) ?? modelCatalog()[0] ?? null
+}
+
 export async function scoreJobWithLLM(
   job: {
     id?: string
@@ -71,12 +79,12 @@ export async function scoreJobWithLLM(
   },
   prefs: Prefs,
 ): Promise<ScoreOutcome> {
-  const apiKey = process.env.MOONSHOT_API_KEY
-  if (!apiKey) {
-    return { result: null, error: 'MOONSHOT_API_KEY 未配置（降级规则分）' }
+  const entry = scoringModelEntry()
+  if (!entry || !entry.enabled || !entry.apiKey) {
+    return { result: null, error: '模型未配置（降级规则分）' }
   }
   try {
-    const outcome = await callLLM(job, prefs, apiKey)
+    const outcome = await callLLM(job, prefs, entry)
     if (outcome.kind === 'fail') return { result: null, error: outcome.error }
     return { result: outcome.result, error: null }
   } catch (error) {
@@ -95,7 +103,7 @@ type CallOutcome =
 async function callLLM(
   job: Parameters<typeof scoreJobWithLLM>[0],
   prefs: Prefs,
-  apiKey: string,
+  entry: ChatModelCatalogEntry,
 ): Promise<CallOutcome> {
   const messages = [
     { role: 'system', content: systemPrompt() },
@@ -103,8 +111,8 @@ async function callLLM(
   ]
   const reservation = await reserveModelCall({
     purpose: 'job_scoring',
-    provider: 'moonshot',
-    model: MODEL,
+    provider: entry.provider,
+    model: entry.model,
     estimatedInputTokens: estimateTokens(JSON.stringify(messages)),
     maxCompletionTokens: MAX_COMPLETION_TOKENS,
     businessId: job.id,
@@ -112,40 +120,26 @@ async function callLLM(
   await markModelCallRunning(reservation.requestId)
   let settled = false
   try {
-    const resp = await fetch(`${BASE_URL}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        reasoning_effort: 'low',
-        max_completion_tokens: MAX_COMPLETION_TOKENS,
-        response_format: { type: 'json_object' },
-        messages,
-      }),
+    const outcome = await providerAdapter(entry.protocol).completeChat({
+      entry,
+      messages,
+      maxCompletionTokens: MAX_COMPLETION_TOKENS,
+      reasoningEffort: 'low',
+      responseFormat: entry.capabilities.jsonSchema ? { type: 'json_object' } : undefined,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
-    const bodyText = await resp.text()
-    let data: { choices?: { message?: { content?: string } }[]; usage?: unknown }
-    try {
-      data = JSON.parse(bodyText) as typeof data
-    } catch {
-      data = {}
-    }
     await settleModelCall({
       requestId: reservation.requestId,
-      usage: usageFromOpenAI(data),
-      failed: !resp.ok,
-      errorCode: resp.ok ? undefined : `HTTP_${resp.status}`,
+      usage: outcome.ok ? outcome.result.usage : null,
+      failed: !outcome.ok,
+      errorCode: outcome.ok ? undefined : `HTTP_${outcome.status}`,
     })
     settled = true
-    if (!resp.ok) {
-      return { kind: 'fail', error: `HTTP ${resp.status}: ${bodyText.slice(0, 200)}` }
+    if (!outcome.ok) {
+      return { kind: 'fail', error: `HTTP ${outcome.status}: ${outcome.bodySnippet}` }
     }
-    const content = data.choices?.[0]?.message?.content ?? ''
-    const parsed = JSON.parse(content) as { score?: unknown; reasons?: unknown }
+    const content = outcome.result.content
+    const parsed = JSON.parse(extractJson(content) ?? content) as { score?: unknown; reasons?: unknown }
     const score = Number(parsed.score)
     if (!Number.isFinite(score) || score < 0 || score > 100) {
       return { kind: 'fail', error: `非法分数输出: ${content.slice(0, 120)}` }

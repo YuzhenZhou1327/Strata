@@ -1,3 +1,5 @@
+import { getSettings } from '../settings/store'
+
 export interface ModelPrices {
   input: string
   output: string
@@ -25,7 +27,10 @@ export function modelEnvKey(model: string): string {
   return model.replace(/[^A-Za-z0-9]/g, '_').replace(/_/g, '_').toUpperCase()
 }
 
+/** 设置中心的目录内价格优先；目录没有再看 AI_PRICE_* env（兼容旧部署）；都没有则 null（保守计费）。 */
 export function modelPrices(model: string, env: NodeJS.ProcessEnv = process.env): ModelPrices | null {
+  const catalogPricing = settingsPricingForModel(model)
+  if (catalogPricing) return catalogPricing
   const key = modelEnvKey(model)
   const read = (name: string) => env[`AI_PRICE_${key}_${name}_CNY_PER_MTOK`]?.trim()
   const prices = {
@@ -36,6 +41,28 @@ export function modelPrices(model: string, env: NodeJS.ProcessEnv = process.env)
     cacheWrite1h: read('CACHE_WRITE_1H'),
   }
   return Object.values(prices).every(Boolean) ? (prices as ModelPrices) : null
+}
+
+function settingsPricingForModel(model: string): ModelPrices | null {
+  for (const provider of getSettings().ai.providers) {
+    for (const entry of provider.models) {
+      if (entry.model !== model || !entry.pricing) continue
+      const pricing: ModelPrices = {
+        input: String(entry.pricing.input),
+        output: String(entry.pricing.output),
+        cacheHit: String(entry.pricing.cacheHit),
+        cacheWrite5m: String(entry.pricing.cacheWrite5m),
+        cacheWrite1h: String(entry.pricing.cacheWrite1h),
+      }
+      return Object.values(pricing).every(Boolean) ? pricing : null
+    }
+  }
+  return null
+}
+
+/** 目录内是否为该模型配置了完整价格（供目录展示与预算提示使用）。 */
+export function pricingConfiguredForModel(model: string): boolean {
+  return settingsPricingForModel(model) !== null
 }
 
 function decimalToScaled(value: string): bigint {
@@ -103,10 +130,10 @@ export function estimateTokens(value: string): number {
   return Math.ceil(ascii / 3) + other + 16
 }
 
-export function budgetLimitMicros(env: NodeJS.ProcessEnv = process.env): bigint {
-  return cnyToMicros(env.AI_DAILY_BUDGET_CNY?.trim() || '2')
+export function budgetLimitMicros(): bigint {
+  return cnyToMicros(String(getSettings().ai.dailyBudgetCny))
 }
 
-export function budgetEnforced(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.AI_BUDGET_ENFORCE?.trim().toLowerCase() === 'true'
+export function budgetEnforced(): boolean {
+  return getSettings().ai.budgetEnforce
 }

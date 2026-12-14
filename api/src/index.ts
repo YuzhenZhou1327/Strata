@@ -14,6 +14,8 @@ import { preferencesRoute } from './routes/preferences'
 import { questionsRoute } from './routes/questions'
 import { exportRoute } from './routes/export'
 import { reportsRoute } from './routes/reports'
+import { settingsRoute } from './routes/settings'
+import { loadSettings } from './settings/store'
 
 const app = new Hono()
 
@@ -35,9 +37,11 @@ app.route('/api/preferences', preferencesRoute)
 app.route('/api/ai', aiRoute)
 app.route('/api/reports', reportsRoute)
 app.route('/api/export', exportRoute)
+app.route('/api/settings', settingsRoute)
 app.route('/internal', internalRoute)
 
 await migrate(db, { migrationsFolder })
+await loadSettings()
 
 const port = Number(process.env.PORT ?? 3001)
 serve({ fetch: app.fetch, port }, (info) => {

@@ -92,6 +92,13 @@
       "when": 1796741651185,
       "tag": "0012_outstanding_falcon",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0013_embedded_settings",
+      "breakpoints": true
     }
   ]
 }

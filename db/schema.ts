@@ -273,3 +273,10 @@ export const reportPushLog = pgTable('report_push_log', {
   inputHash: text('input_hash').notNull(),
   pushedAt: timestamp('pushed_at', { withTimezone: true }).notNull().defaultNow(),
 })
+
+/** 应用设置（M1 设置中心）：key 为 'ai' / 'collector'，value 为对应 JSON 配置。 */
+export const appSettings = pgTable('app_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})

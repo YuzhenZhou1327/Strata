@@ -82,12 +82,14 @@ function upstream(report: unknown, finishReason = 'stop') {
 }
 
 async function waitFor(reportId: string, status: string) {
+  let last: { status: string | null; errorCode: string | null } | null = null
   for (let index = 0; index < 100; index++) {
     const [row] = await db.select().from(schema.resumeStrategyReports).where(eq(schema.resumeStrategyReports.id, reportId))
+    last = row
     if (row.status === status) return row
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
-  throw new Error('报告任务未按预期结束')
+  throw new Error(`报告任务未按预期结束: ${JSON.stringify(last)}`)
 }
 
 test('首次生成使用一次严格 fake upstream，no_change 零调用', async () => {

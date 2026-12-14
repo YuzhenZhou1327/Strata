@@ -2,13 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { desc, eq } from 'drizzle-orm'
 import { conversations, messages } from '../../../db/schema'
 import { db } from '../db'
-import {
-  markModelCallRunning,
-  releaseModelCall,
-  reserveModelCall,
-  settleModelCall,
-  usageFromOpenAI,
-} from './budget'
+import { markModelCallRunning, reserveModelCall, settleModelCall } from './budget'
 import {
   assembleContext,
   CONTEXT_LIMITS,
@@ -17,12 +11,13 @@ import {
   normalizeContextSelection,
   type ContextSelection,
 } from './context'
-import { estimateTokens } from './pricing'
+import { estimateTokens, type TokenUsage } from './pricing'
 import {
   assertCatalogEntryUsable,
   catalogEntry,
   catalogEntryForConversation,
 } from './modelCatalog'
+import { providerAdapter } from './providers'
 
 const UPSTREAM_TIMEOUT_MS = 120_000
 
@@ -207,10 +202,9 @@ export async function createChatStream(input: ChatInput, downstreamSignal?: Abor
       void (async () => {
         let answer = ''
         let reasoning = ''
-        let usage: ReturnType<typeof usageFromOpenAI> = null
+        let usage: TokenUsage | null = null
         let finishReason: string | null = null
         let reservationId: string | null = null
-        let sent = false
         let finalStatus = 'done'
         let finalError: string | null = null
         try {
@@ -238,72 +232,21 @@ export async function createChatStream(input: ChatInput, downstreamSignal?: Abor
             requestId: randomUUID(),
           })
           reservationId = reservation.requestId
-          const apiKey = process.env[modelConfig.apiKeyEnv]
-          if (!apiKey) {
-            await releaseModelCall(reservation.requestId)
-            throw new ContextError('模型服务未配置')
-          }
           await markModelCallRunning(reservation.requestId)
-          sent = true
-          const resp = await fetch(`${modelConfig.baseUrl}/chat/completions`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${apiKey}`,
-            },
-            body: JSON.stringify({
-              model: conversation.model,
-              ...(modelConfig.capabilities.reasoning ? { reasoning_effort: 'low' } : {}),
-              max_completion_tokens: modelConfig.maxCompletionTokens,
-              stream: true,
-              messages: providerMessages,
-            }),
+          const upstream = providerAdapter(modelConfig.protocol).streamChat({
+            entry: modelConfig,
+            messages: providerMessages,
+            reasoningEffort: 'low',
             signal: AbortSignal.any([controller.signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]),
           })
-          if (!resp.ok) {
-            await resp.text()
-            throw new Error(`HTTP_${resp.status}`)
-          }
-          if (!resp.body) throw new Error('UPSTREAM_EMPTY_STREAM')
-          const reader = resp.body.getReader()
-          const decoder = new TextDecoder()
-          let buffer = ''
-          while (true) {
-            const { done, value } = await reader.read()
-            buffer += decoder.decode(value, { stream: !done })
-            let boundary = buffer.indexOf('\n\n')
-            while (boundary >= 0) {
-              const packet = buffer.slice(0, boundary)
-              buffer = buffer.slice(boundary + 2)
-              boundary = buffer.indexOf('\n\n')
-              for (const line of packet.split('\n')) {
-                if (!line.startsWith('data:')) continue
-                const raw = line.slice(5).trim()
-                if (!raw || raw === '[DONE]') continue
-                let chunk: {
-                  choices?: {
-                    delta?: { content?: string; reasoning_content?: string }
-                    message?: ProviderMessage
-                    finish_reason?: string | null
-                  }[]
-                  usage?: unknown
-                }
-                try {
-                  chunk = JSON.parse(raw) as typeof chunk
-                } catch {
-                  continue
-                }
-                if (chunk.usage) usage = usageFromOpenAI(chunk)
-                const choice = chunk.choices?.[0]
-                if (choice?.delta?.reasoning_content) reasoning += choice.delta.reasoning_content
-                if (choice?.delta?.content) {
-                  answer += choice.delta.content
-                  streamController.enqueue(sse('delta', { content: choice.delta.content }))
-                }
-                if (choice?.finish_reason) finishReason = choice.finish_reason
-              }
+          for await (const chunk of upstream) {
+            if (chunk.usage) usage = chunk.usage
+            if (chunk.deltaReasoning) reasoning += chunk.deltaReasoning
+            if (chunk.deltaContent) {
+              answer += chunk.deltaContent
+              streamController.enqueue(sse('delta', { content: chunk.deltaContent }))
             }
-            if (done) break
+            if (chunk.finishReason) finishReason = chunk.finishReason
           }
           if (controller.signal.aborted) finalStatus = 'stopped'
           else if (finishReason === 'length') finalStatus = 'truncated'
