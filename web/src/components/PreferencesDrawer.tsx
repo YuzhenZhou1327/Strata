@@ -47,23 +47,30 @@ export function PreferencesDrawer({ open, onOpenChange }: { open: boolean; onOpe
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadAttempt, setLoadAttempt] = useState(0)
 
   useEffect(() => {
     if (!open) {
       setOriginal(null)
       setForm(null)
+      setLoadError(null)
       return
     }
     if (original) return
     setSaved(false)
     setError(null)
+    setLoadError(null)
+    // 读取失败必须落到界面上：以前没有 catch，请求一旦失败就永远停在「加载中…」
     void repo.getPreferences().then((prefs) => {
       setOriginal(prefs)
       setForm(prefs)
       setIndustries(prefs.industries.join(', '))
       setRoles(prefs.roles.join(', '))
+    }).catch((cause: unknown) => {
+      setLoadError(cause instanceof Error ? cause.message : '读取偏好失败，请重试')
     })
-  }, [open, repo, original])
+  }, [open, repo, original, loadAttempt])
 
   const comparable = (prefs: Preferences | null) => prefs ? JSON.stringify({ ...prefs, updatedAt: '' }) : ''
   const dirty = Boolean(form && original && (comparable(form) !== comparable(original) || industries !== original.industries.join(', ') || roles !== original.roles.join(', ')))
@@ -92,7 +99,13 @@ export function PreferencesDrawer({ open, onOpenChange }: { open: boolean; onOpe
       <Sheet open={open} onOpenChange={(next) => { if (!next) requestClose(); else onOpenChange(true) }}>
         <SheetContent className="w-full max-w-[480px]">
           <SheetHeader><SheetTitle>推荐设置</SheetTitle><SheetDescription>持久化偏好会影响后续筛选、评分与采集。</SheetDescription></SheetHeader>
-          {!form ? <p className="p-4 text-sm text-muted-foreground">加载中…</p> : (
+          {loadError ? (
+            <div className="space-y-3 p-4">
+              <p role="alert" className="text-sm text-destructive">读取偏好失败：{loadError}</p>
+              <p className="text-xs text-muted-foreground">若刚装好应用，后端可能还在初始化；稍等几秒重试即可。</p>
+              <Button variant="outline" onClick={() => setLoadAttempt((value) => value + 1)}>重试</Button>
+            </div>
+          ) : !form ? <p className="p-4 text-sm text-muted-foreground">加载中…</p> : (
             <div className="flex-1 space-y-5 overflow-y-auto p-4">
               <section className="space-y-2"><div className="flex items-center justify-between"><Label>个人背景</Label><span className="text-xs text-muted-foreground">{form.backgroundText?.trim().length ?? 0} / 建议 300–500 字</span></div><Textarea className="min-h-36" value={form.backgroundText ?? ''} onChange={(event) => update({ backgroundText: event.target.value })} placeholder="教育背景、核心经历与量化成果、求职方向与偏好。" /></section>
               <ChipInput label="目标城市" values={form.locations} onChange={(locations) => update({ locations })} placeholder="＋添加城市" presets={CITIES} />

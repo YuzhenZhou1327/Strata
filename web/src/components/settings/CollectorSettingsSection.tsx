@@ -25,6 +25,20 @@ interface NumberField {
   hint: string
 }
 
+/**
+ * 已验证可用的猎聘城市码（逐个实测过搜索结果确实落在该城市）。
+ * 猎聘的城市码不对外公开，让用户手填数字既难查又容易填错；
+ * 常用城市做成可点选，其余走「其他城市码」兜底。
+ */
+const CITY_OPTIONS: { code: string; label: string }[] = [
+  { code: '010', label: '北京' },
+  { code: '020', label: '上海' },
+  { code: '050020', label: '广州' },
+  { code: '050090', label: '深圳' },
+  { code: '060020', label: '南京' },
+  { code: '070020', label: '杭州' },
+]
+
 const NUMBER_FIELDS: NumberField[] = [
   { field: 'pageSize', label: '每页条数', min: 1, max: 100, hint: '1–100' },
   { field: 'maxPagesPerKeyword', label: '每个关键词最多翻页', min: 1, max: 10, hint: '1–10' },
@@ -52,7 +66,7 @@ function parseCities(input: string): string[] {
 function toPayload(draft: CollectorDraft): { payload: CollectorSettings; problems: string[] } {
   const problems: string[] = []
   const cities = parseCities(draft.cities)
-  if (!cities.length) problems.push('城市至少填 1 个（猎聘城市码，如 010 北京、020 上海）。')
+  if (!cities.length) problems.push('城市至少选 1 个（点上方城市名，或填写猎聘城市码）。')
   const numbers: Record<NumberField['field'], number> = {
     pageSize: 0,
     maxPagesPerKeyword: 0,
@@ -184,15 +198,41 @@ export function CollectorSettingsSection() {
       </div>
 
       <div className="mt-3 space-y-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="collector-cities">城市（逗号分隔的猎聘城市码）</Label>
-          <Input
-            id="collector-cities"
-            value={draft.cities}
-            placeholder="如：010, 020, 050020"
-            onChange={(event) => update({ cities: event.target.value })}
-          />
-          <p className="text-xs text-muted-foreground">至少 1 个；如 010 北京、020 上海。可用英文或中文逗号分隔。</p>
+        <div className="space-y-2">
+          <Label>目标城市</Label>
+          <div className="flex flex-wrap gap-1.5">
+            {CITY_OPTIONS.map((option) => {
+              const selected = parseCities(draft.cities).includes(option.code)
+              return (
+                <button
+                  key={option.code}
+                  type="button"
+                  aria-pressed={selected}
+                  className={`rounded-md border px-2.5 py-1 text-xs transition-colors ${selected ? 'border-primary bg-primary text-primary-foreground' : 'bg-card hover:border-primary'}`}
+                  onClick={() => {
+                    const current = parseCities(draft.cities)
+                    update({
+                      cities: (selected ? current.filter((code) => code !== option.code) : [...current, option.code]).join(', '),
+                    })
+                  }}
+                >
+                  {option.label}
+                </button>
+              )
+            })}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="collector-cities" className="text-xs font-normal text-muted-foreground">其他城市码（逗号分隔，可选）</Label>
+            <Input
+              id="collector-cities"
+              value={draft.cities}
+              placeholder="如：010, 020, 050020"
+              onChange={(event) => update({ cities: event.target.value })}
+            />
+            <p className="text-xs text-muted-foreground">
+              点城市名即可选中；上面的输入框是最终生效的城市码列表，可直接编辑。至少 1 个。
+            </p>
+          </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {NUMBER_FIELDS.map((config) => (

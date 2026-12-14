@@ -4,6 +4,9 @@ import { preferences } from '../../../db/schema'
 import { db } from '../db'
 import { runScoring } from '../llm/scorer'
 
+/** 偏好单例的固定主键：首启由 GET 幂等创建，避免新装用户拿到 404（前端抽屉会永久"加载中"、采集器读偏好直接失败）。 */
+const PREFERENCES_ID = '00000000-0000-4000-8000-000000000001'
+
 const preferencesSchema = z.object({
   id: z.string().uuid(),
   industries: z.array(z.string()),
@@ -19,10 +22,28 @@ const preferencesSchema = z.object({
 })
 
 export const preferencesRoute = new Hono()
-  // getPreferences()：单例，取第一行
+  // getPreferences()：单例；首次访问（新装用户）就地创建默认空偏好，永不 404。
   .get('/', async (c) => {
+    const [existing] = await db.select().from(preferences).limit(1)
+    if (existing) return c.json(existing)
+    const [created] = await db
+      .insert(preferences)
+      .values({
+        id: PREFERENCES_ID,
+        industries: [],
+        roles: [],
+        locations: [],
+        salaryMin: null,
+        keywordsInclude: [],
+        keywordsExclude: [],
+        experienceMin: null,
+        updatedAt: new Date(),
+      })
+      .onConflictDoNothing()
+      .returning()
+    if (created) return c.json(created)
+    // 并发首访：另一请求已插入，回读即可
     const [row] = await db.select().from(preferences).limit(1)
-    if (!row) return c.json({ error: 'preferences not found' }, 404)
     return c.json(row)
   })
 

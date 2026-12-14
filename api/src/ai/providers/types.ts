@@ -45,6 +45,18 @@ export type CompletionOutcome =
   | { ok: true; result: CompletionResult }
   | { ok: false; status: number; bodySnippet: string }
 
+/** 上游 /models 的一条模型信息：能拿到上下文/输出上限时就一并带回，供设置栏自动填卡。 */
+export interface ProviderModelInfo {
+  /** 上游模型名（请求时要填的 model） */
+  id: string
+  /** 人类可读名称（如 Anthropic 的 display_name） */
+  label?: string
+  /** 上下文窗口（token） */
+  contextWindow?: number
+  /** 单次最大输出 token */
+  maxOutputTokens?: number
+}
+
 export interface ListModelsInput {
   baseUrl: string
   apiKey: string
@@ -55,7 +67,35 @@ export interface ProviderAdapter {
   protocol: Protocol
   streamChat(request: ChatRequest): AsyncGenerator<StreamChunk>
   completeChat(request: ChatRequest): Promise<CompletionOutcome>
-  listModels(input: ListModelsInput): Promise<string[]>
+  listModels(input: ListModelsInput): Promise<ProviderModelInfo[]>
+}
+
+/** 把各家 /models 的条目归一化：只保留有 id 的，数值字段缺失即省略。 */
+export function toModelInfo(raw: unknown): ProviderModelInfo | null {
+  if (typeof raw === 'string') return raw ? { id: raw } : null
+  if (!raw || typeof raw !== 'object') return null
+  const item = raw as Record<string, unknown>
+  const topProvider = (item.top_provider ?? {}) as Record<string, unknown>
+  const id = [item.id, item.name, item.model].find((value) => typeof value === 'string' && value) as string | undefined
+  if (!id) return null
+  const pick = (...values: unknown[]) => {
+    for (const value of values) {
+      const parsed = Number(value)
+      if (Number.isFinite(parsed) && parsed > 0) return parsed
+    }
+    return undefined
+  }
+  const label = [item.display_name, item.displayName, item.name].find((value) => typeof value === 'string' && value) as string | undefined
+  return {
+    id,
+    ...(label && label !== id ? { label } : {}),
+    ...(pick(item.context_length, item.context_window, item.max_context_length, topProvider.context_length) !== undefined
+      ? { contextWindow: pick(item.context_length, item.context_window, item.max_context_length, topProvider.context_length) }
+      : {}),
+    ...(pick(item.max_completion_tokens, item.max_output_tokens, topProvider.max_completion_tokens) !== undefined
+      ? { maxOutputTokens: pick(item.max_completion_tokens, item.max_output_tokens, topProvider.max_completion_tokens) }
+      : {}),
+  }
 }
 
 export const trimSlash = (value: string) => value.replace(/\/+$/, '')

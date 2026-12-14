@@ -61,7 +61,7 @@ export function saveCollectorSettings(
 
 /**
  * 连通性测试。未保存的表单值用 protocol/baseUrl/apiKey；
- * 密钥留掩码时改用已保存条目 { providerId/modelId }。
+ * 已保存条目只给 providerId（可选 model 指定测哪个上游模型），服务端用库内真实密钥与固定头。
  */
 export function testModelConnection(input: {
   providerId?: string
@@ -69,19 +69,35 @@ export function testModelConnection(input: {
   protocol?: ProviderProtocol
   baseUrl?: string
   apiKey?: string
+  /** 临时测试用的上游模型名；缺省 'test' */
+  model?: string
+  /** 预设固定头（OpenCode Go 的 x-opencode-session 等） */
+  defaultHeaders?: Record<string, string>
 }): Promise<AIModelTestResult> {
   return request<AIModelTestResult>('/settings/ai/test', write('POST', input))
 }
 
-/** 拉取上游 /models 列表（需要真实密钥）。 */
+/** 上游一条模型：能拿到上下文/输出上限时一并返回，用于自动填模型卡片。 */
+export interface ProviderModelInfo {
+  id: string
+  label?: string
+  contextWindow?: number
+  maxOutputTokens?: number
+}
+
+/**
+ * 拉取上游 /models 列表。
+ * 密钥可以不给：传 providerId 时服务端会用库里已保存的真实密钥（前端只拿得到掩码）。
+ */
 export function fetchProviderModels(input: {
   protocol: ProviderProtocol
   baseUrl: string
-  apiKey: string
+  apiKey?: string
+  providerId?: string
   /** 预设带来的固定请求头（如 OpenCode Go 的 x-opencode-session 占位符），api 端展开 */
   defaultHeaders?: Record<string, string>
-}): Promise<{ models: string[] }> {
-  return request<{ models: string[] }>('/settings/ai/models', write('POST', input))
+}): Promise<{ models: ProviderModelInfo[] }> {
+  return request<{ models: ProviderModelInfo[] }>('/settings/ai/models', write('POST', input))
 }
 
 /** 当日预算用量，取自 GET /api/ai/config 的 budget 字段。 */

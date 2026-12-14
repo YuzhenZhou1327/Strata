@@ -112,7 +112,12 @@ interface TestState {
 }
 
 interface ModelCandidate {
-  name: string
+  /** 上游模型名（请求时填的 model） */
+  id: string
+  /** 上游给的人类可读名（可能没有） */
+  label?: string
+  contextWindow?: number
+  maxOutputTokens?: number
   selected: boolean
 }
 
@@ -131,6 +136,15 @@ function nextKey(prefix: string): string {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : '请求失败，请重试'
+}
+
+/** 128000 → 128K，便于在模型列表里快速扫读。 */
+function formatTokens(value: number): string {
+  if (value >= 1000) {
+    const k = value / 1000
+    return `${Number.isInteger(k) ? k : k.toFixed(1)}K`
+  }
+  return String(value)
 }
 
 function nextProviderId(providers: DraftProvider[]): string {
@@ -155,14 +169,35 @@ function uniqueModelId(name: string, taken: Set<string>): string {
   return `${base}-${suffix}`
 }
 
-function createModel(id: string, label: string, model: string, maxCompletionTokens = 2000): DraftModel {
+/** 单次最大输出 token 的保守上限（schema 允许 1–64000）。 */
+const MAX_OUTPUT_LIMIT = 64000
+
+/**
+ * 由上游 /models 的一条记录生成模型卡片草稿：
+ * 显示名、上游名、最大输出与 max_tokens 字段都按上游信息与协议自动填好，用户不用手改。
+ */
+function modelFromInfo(
+  info: { id: string; label?: string; contextWindow?: number; maxOutputTokens?: number },
+  id: string,
+  protocol: ProviderProtocol,
+  fallbackMaxTokens: number,
+): DraftModel {
+  const suggested = info.maxOutputTokens
+    ?? (info.contextWindow ? Math.min(Math.floor(info.contextWindow / 4), 8192) : fallbackMaxTokens)
+  const maxCompletionTokens = Math.max(1, Math.min(suggested, MAX_OUTPUT_LIMIT))
   return {
     key: nextKey('model'),
     id,
-    label,
-    model,
+    label: info.label?.trim() || info.id,
+    model: info.id,
     maxCompletionTokens: String(maxCompletionTokens),
-    capabilities: { streaming: true, usage: true, reasoning: false, jsonSchema: false, maxTokensField: 'max_completion_tokens' },
+    capabilities: {
+      streaming: true,
+      usage: true,
+      reasoning: false,
+      jsonSchema: false,
+      maxTokensField: protocol === 'anthropic-messages' ? 'max_tokens' : 'max_completion_tokens',
+    },
     pricing: { ...EMPTY_PRICING },
   }
 }
@@ -534,7 +569,8 @@ export function AiSettingsGroup() {
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string; detail: string[] } | null>(null)
   const [tests, setTests] = useState<Record<string, TestState>>({})
   const [pickers, setPickers] = useState<Record<string, PickerState>>({})
-  const [newProviderPreset, setNewProviderPreset] = useState(CUSTOM_PRESET_ID)
+  const [showPresetPicker, setShowPresetPicker] = useState(false)
+  const [focusProviderKey, setFocusProviderKey] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -587,27 +623,49 @@ export function AiSettingsGroup() {
 
   const addProvider = (presetId: string) => {
     const preset = findPreset(presetId)
-    updateDraft((current) => ({
-      ...current,
-      providers: [
-        ...current.providers,
-        {
-          key: nextKey('provider'),
-          id: nextProviderId(current.providers),
-          label: preset?.label ?? '新服务商',
-          protocol: preset?.protocol ?? 'openai-completions',
-          baseUrl: preset?.baseUrl ?? '',
-          apiKey: '',
-          savedApiKey: '',
-          enabled: true,
-          defaultHeaders: preset?.defaultHeaders ? { ...preset.defaultHeaders } : {},
-          suggestedMaxTokens: preset?.suggestedMaxCompletionTokens,
-          models: [],
-        },
-      ],
-    }))
-    setNewProviderPreset(CUSTOM_PRESET_ID)
+    const key = nextKey('provider')
+    updateDraft((current) => {
+      // 同一预设重复添加时服务商 id 顺延（deepseek、deepseek-2…），避免保存冲突
+      const taken = new Set(current.providers.map((provider) => provider.id))
+      let id = preset?.id ?? nextProviderId(current.providers)
+      let suffix = 2
+      while (taken.has(id)) {
+        id = `${preset?.id ?? 'provider'}-${suffix}`
+        suffix += 1
+      }
+      return {
+        ...current,
+        providers: [
+          ...current.providers,
+          {
+            key,
+            id,
+            label: preset?.label ?? '自定义服务商',
+            protocol: preset?.protocol ?? 'openai-completions',
+            baseUrl: preset?.baseUrl ?? '',
+            apiKey: '',
+            savedApiKey: '',
+            enabled: true,
+            defaultHeaders: preset?.defaultHeaders ? { ...preset.defaultHeaders } : {},
+            suggestedMaxTokens: preset?.suggestedMaxCompletionTokens,
+            models: [],
+          },
+        ],
+      }
+    })
+    setShowPresetPicker(false)
+    // 新增后把焦点给新卡片的密钥输入框：下一步就是粘贴密钥
+    setFocusProviderKey(key)
   }
+
+  useEffect(() => {
+    if (!focusProviderKey) return
+    const timer = window.setTimeout(() => {
+      document.getElementById(`${focusProviderKey}-api-key`)?.focus()
+      setFocusProviderKey(null)
+    }, 30)
+    return () => window.clearTimeout(timer)
+  }, [focusProviderKey])
 
   const removeProvider = (provider: DraftProvider) => {
     const label = provider.label.trim() || provider.id || '未命名服务商'
@@ -624,7 +682,7 @@ export function AiSettingsGroup() {
       return {
         ...current,
         providers: current.providers.map((provider) => provider.key === providerKey
-          ? { ...provider, models: [...provider.models, createModel(nextModelId(taken), '新模型', '')] }
+          ? { ...provider, models: [...provider.models, modelFromInfo({ id: '', label: '' }, nextModelId(taken), provider.protocol, provider.suggestedMaxTokens ?? 2000)] }
           : provider),
       }
     })
@@ -645,15 +703,19 @@ export function AiSettingsGroup() {
     setTests((current) => ({ ...current, [provider.key]: { loading: true } }))
     try {
       let result: AIModelTestResult
-      if (apiKey) {
-        if (!HTTP_URL_PATTERN.test(baseUrl)) throw new Error('请先填写有效的 API 根地址（http(s)://…）。')
-        result = await testModelConnection({ protocol: provider.protocol, baseUrl, apiKey })
-      } else if (provider.savedApiKey) {
-        const model = provider.models[0]
-        if (!model) throw new Error('用已保存密钥测试需要该服务商下至少一个模型，请先添加模型并保存。')
-        result = await testModelConnection({ modelId: model.id })
+      if (!apiKey && provider.savedApiKey) {
+        // 已保存密钥：服务端用库内真实密钥测，不需要用户重新粘贴
+        result = await testModelConnection({ providerId: provider.id, model: provider.models[0]?.model })
       } else {
-        throw new Error('请先填写 API 密钥。')
+        if (!apiKey) throw new Error('请先填写 API 密钥。')
+        if (!HTTP_URL_PATTERN.test(baseUrl)) throw new Error('请先填写有效的 API 根地址（http(s)://…）。')
+        result = await testModelConnection({
+          protocol: provider.protocol,
+          baseUrl,
+          apiKey,
+          model: provider.models[0]?.model,
+          defaultHeaders: provider.defaultHeaders,
+        })
       }
       setTests((current) => ({ ...current, [provider.key]: { loading: false, result } }))
     } catch (error) {
@@ -667,10 +729,10 @@ export function AiSettingsGroup() {
     const fail = (error: string) => {
       setPickers((current) => ({ ...current, [provider.key]: { loading: false, error } }))
     }
-    if (!apiKey) {
-      fail(provider.savedApiKey
-        ? '已保存的密钥只以掩码显示，无法用于拉取列表；请先在上方重新输入密钥。'
-        : '请先填写 API 密钥。')
+    // 已保存过密钥就可以直接拉列表（服务端用库内密钥），不必重新输入
+    const useSaved = !apiKey && Boolean(provider.savedApiKey)
+    if (!apiKey && !useSaved) {
+      fail('请先填写 API 密钥（拉取模型列表需要能访问上游）。')
       return
     }
     if (!HTTP_URL_PATTERN.test(baseUrl)) {
@@ -679,13 +741,21 @@ export function AiSettingsGroup() {
     }
     setPickers((current) => ({ ...current, [provider.key]: { loading: true } }))
     try {
-      const result = await fetchProviderModels({ protocol: provider.protocol, baseUrl, apiKey, defaultHeaders: provider.defaultHeaders })
+      const result = await fetchProviderModels({
+        protocol: provider.protocol,
+        baseUrl,
+        ...(apiKey ? { apiKey } : {}),
+        ...(useSaved ? { providerId: provider.id } : {}),
+        defaultHeaders: provider.defaultHeaders,
+      })
       const existing = new Set(provider.models.map((model) => model.model))
-      const candidates = [...new Set(result.models)]
-        .filter((name) => !existing.has(name))
-        .map((name) => ({ name, selected: true }))
+      const candidates = result.models
+        .filter((model) => !existing.has(model.id))
+        // 聚合网关（如 OpenCode Go）会把 embedding / rerank 一起列出来，它们不能对话，
+        // 默认不勾选，避免用户一「全选」拿到一堆用不了的模型。
+        .map((model) => ({ ...model, selected: !/embed|rerank/i.test(model.id) }))
       if (!candidates.length) {
-        fail('上游没有返回可新增的模型。')
+        fail('上游没有返回可新增的模型（可能已全部导入）。')
         return
       }
       setPickers((current) => ({ ...current, [provider.key]: { loading: false, candidates } }))
@@ -694,7 +764,7 @@ export function AiSettingsGroup() {
     }
   }
 
-  const toggleCandidate = (providerKey: string, name: string) => {
+  const toggleCandidate = (providerKey: string, id: string) => {
     setPickers((current) => {
       const picker = current[providerKey]
       if (!picker?.candidates) return current
@@ -702,7 +772,7 @@ export function AiSettingsGroup() {
         ...current,
         [providerKey]: {
           ...picker,
-          candidates: picker.candidates.map((candidate) => candidate.name === name
+          candidates: picker.candidates.map((candidate) => candidate.id === id
             ? { ...candidate, selected: !candidate.selected }
             : candidate),
         },
@@ -729,18 +799,24 @@ export function AiSettingsGroup() {
     if (!selected.length) return
     updateDraft((current) => {
       const taken = new Set(current.providers.flatMap((provider) => provider.models.map((model) => model.id)))
-      return {
-        ...current,
-        providers: current.providers.map((provider) => {
-          if (provider.key !== providerKey) return provider
-          const added = selected.map((candidate) => {
-            const id = uniqueModelId(candidate.name, taken)
-            taken.add(id)
-            return createModel(id, candidate.name, candidate.name, provider.suggestedMaxTokens ?? 2000)
-          })
-          return { ...provider, models: [...provider.models, ...added] }
-        }),
-      }
+      let importedFirst: string | null = null
+      const providers = current.providers.map((provider) => {
+        if (provider.key !== providerKey) return provider
+        // 导入时清掉「还没填上游名」的占位卡片，避免一张空模型卡与导入结果并存
+        const kept = provider.models.filter((model) => model.model.trim() !== '')
+        const added = selected.map((candidate) => {
+          const id = uniqueModelId(candidate.id, taken)
+          taken.add(id)
+          return modelFromInfo(candidate, id, provider.protocol, provider.suggestedMaxTokens ?? 2000)
+        })
+        importedFirst = added[0]?.id ?? importedFirst
+        return { ...provider, models: [...kept, ...added] }
+      })
+      const allModels = providers.flatMap((provider) => provider.models)
+      const defaultModelId = current.defaultModelId && allModels.some((model) => model.id === current.defaultModelId)
+        ? current.defaultModelId
+        : importedFirst ?? allModels[0]?.id ?? null
+      return { ...current, providers, defaultModelId }
     })
     setPickers((current) => {
       const next = { ...current }
@@ -789,6 +865,11 @@ export function AiSettingsGroup() {
     label: `${provider.label.trim() || provider.id} / ${model.label.trim() || model.model.trim() || model.id}`,
   }))), [draft])
 
+  /** 真正可用的模型：服务商启用 + 有密钥（新填或已保存）+ 至少一个模型。新手引导用同一口径。 */
+  const availableModelCount = useMemo(() => (draft?.providers ?? [])
+    .filter((provider) => provider.enabled && (provider.apiKey.trim() !== '' || provider.savedApiKey !== ''))
+    .reduce((total, provider) => total + provider.models.filter((model) => model.model.trim()).length, 0), [draft])
+
   if (loading) {
     return (
       <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground" role="status">
@@ -825,6 +906,17 @@ export function AiSettingsGroup() {
             label={draft.enabled ? '已启用' : '已停用'}
           />
         </div>
+        {!draft.enabled && availableModelCount > 0 && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+            <p>已经配好 {availableModelCount} 个可用模型，但 AI 功能还关着——对话与评分都不会生效。</p>
+            <Button size="xs" variant="outline" onClick={() => updateDraft((current) => ({ ...current, enabled: true }))}>立即启用</Button>
+          </div>
+        )}
+        {draft.providers.length > 0 && availableModelCount === 0 && (
+          <p className="mt-3 text-xs text-muted-foreground">
+            还没有「已保存密钥且导入了模型」的可用模型；下面配好后这里会提示。
+          </p>
+        )}
       </section>
 
       <section className="rounded-lg border p-4">
@@ -902,34 +994,49 @@ export function AiSettingsGroup() {
       </section>
 
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h4 className="text-sm font-medium">服务商与模型</h4>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">选择预设后只需填密钥，再拉取模型列表勾选导入；自定义入口保留全部字段。</p>
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+              选一家服务商 → 粘贴密钥 → 拉取模型列表勾选导入。根地址、协议与必要请求头都按预设自动填好。
+            </p>
           </div>
-          <div className="flex items-center gap-2">
-            <Select value={newProviderPreset} onValueChange={(value) => { if (value) setNewProviderPreset(value) }}>
-              <SelectTrigger aria-label="选择服务商预设" className="h-8 w-60 text-xs">
-                <SelectValue>
-                  {(current: string) => current === CUSTOM_PRESET_ID
-                    ? '自定义（手动填协议与根地址）'
-                    : PROVIDER_PRESETS.find((preset) => preset.id === current)?.label ?? current}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {PROVIDER_PRESETS.map((preset) => (
-                  <SelectItem key={preset.id} value={preset.id}>{preset.label}</SelectItem>
-                ))}
-                <SelectItem value={CUSTOM_PRESET_ID}>自定义（手动填协议与根地址）</SelectItem>
-              </SelectContent>
-            </Select>
-            <Button variant="outline" size="sm" onClick={() => addProvider(newProviderPreset)}><Plus />新增服务商</Button>
-          </div>
+          <Button variant="outline" size="sm" onClick={() => setShowPresetPicker((open) => !open)}>
+            <Plus />{showPresetPicker ? '收起' : '添加服务商'}
+          </Button>
         </div>
-        {draft.providers.length === 0 && (
-          <p className="rounded-lg border border-dashed p-4 text-xs text-muted-foreground">
-            还没有服务商。从右侧选一个预设（如 DeepSeek 或 OpenCode Go），新增后填入密钥，点「拉取模型列表」勾选导入即可。
-          </p>
+
+        {(showPresetPicker || draft.providers.length === 0) && (
+          <div className="rounded-lg border bg-muted/20 p-3">
+            <p className="text-xs font-medium">选择服务商</p>
+            <p className="mt-1 text-xs text-muted-foreground">点一下即刻创建，接着粘贴密钥即可。</p>
+            <div className="mt-2 grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+              {PROVIDER_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => addProvider(preset.id)}
+                  className="flex min-w-0 flex-col items-start gap-0.5 rounded-md border bg-card px-3 py-2 text-left text-xs transition-colors hover:border-primary hover:bg-accent"
+                >
+                  <span className="truncate font-medium">{preset.label}</span>
+                  <span className="truncate text-[11px] text-muted-foreground">
+                    {preset.protocol === 'anthropic-messages' ? 'Anthropic 协议' : 'OpenAI 兼容'} · {new URL(preset.baseUrl).host}
+                  </span>
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => addProvider(CUSTOM_PRESET_ID)}
+                className="flex min-w-0 flex-col items-start gap-0.5 rounded-md border border-dashed bg-card px-3 py-2 text-left text-xs transition-colors hover:border-primary hover:bg-accent"
+              >
+                <span className="truncate font-medium">自定义 / 自建网关</span>
+                <span className="truncate text-[11px] text-muted-foreground">自己填协议与根地址</span>
+              </button>
+            </div>
+            {draft.providers.length === 0 && (
+              <p className="mt-2 text-xs text-muted-foreground">也可以先跳过：不配置 AI 不影响项目库、灵感库与岗位采集的使用。</p>
+            )}
+          </div>
         )}
         {draft.providers.map((provider) => {
           const test = tests[provider.key]
@@ -942,6 +1049,9 @@ export function AiSettingsGroup() {
                   <p className="truncate text-sm font-medium">{provider.label.trim() || '未命名服务商'}</p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {provider.models.length} 个模型 · {provider.enabled ? '已启用' : '已停用'}
+                    {provider.models.length === 0 && (provider.apiKey.trim() || provider.savedApiKey) && (
+                      <span className="text-amber-700"> · 密钥已就绪，还需导入模型才能对话</span>
+                    )}
                     {presetForProvider(provider) && (
                       <>
                         {' · '}
@@ -974,74 +1084,88 @@ export function AiSettingsGroup() {
                 </div>
               </div>
 
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor={`${provider.key}-label`}>名称</Label>
-                  <Input
-                    id={`${provider.key}-label`}
-                    value={provider.label}
-                    placeholder="如：Moonshot"
-                    onChange={(event) => patchProvider(provider.key, { label: event.target.value })}
-                  />
+              <details className="mt-3 rounded-md border bg-muted/20 px-3 py-2" open={!presetForProvider(provider)}>
+                <summary className="cursor-pointer text-xs text-muted-foreground">高级：名称 · 标识 · 协议 · 根地址</summary>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor={`${provider.key}-label`}>名称</Label>
+                    <Input
+                      id={`${provider.key}-label`}
+                      value={provider.label}
+                      placeholder="如：DeepSeek"
+                      onChange={(event) => patchProvider(provider.key, { label: event.target.value })}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor={`${provider.key}-id`}>标识（id）</Label>
+                    <Input
+                      id={`${provider.key}-id`}
+                      value={provider.id}
+                      placeholder="如：deepseek"
+                      onChange={(event) => patchProvider(provider.key, { id: event.target.value.trim().toLowerCase() })}
+                    />
+                    <p className="text-xs text-muted-foreground">小写字母、数字、- 或 _，全局唯一。</p>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>协议</Label>
+                    <Select
+                      value={provider.protocol}
+                      onValueChange={(value) => {
+                        if (value) patchProvider(provider.key, { protocol: value as ProviderProtocol })
+                      }}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue>{(value: string) => PROTOCOL_LABELS[value] ?? value}</SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {PROTOCOLS.map((protocol) => (
+                          <SelectItem key={protocol.value} value={protocol.value}>{protocol.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor={`${provider.key}-base-url`}>API 根地址</Label>
+                    <Input
+                      id={`${provider.key}-base-url`}
+                      value={provider.baseUrl}
+                      placeholder="https://api.example.com/v1"
+                      onChange={(event) => patchProvider(provider.key, { baseUrl: event.target.value })}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      {provider.protocol === 'anthropic-messages'
+                        ? 'Anthropic 填 https://api.anthropic.com 或 …/v1。'
+                        : 'OpenAI 系填到 /v1 根地址，后端自动追加 /chat/completions。'}
+                    </p>
+                  </div>
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor={`${provider.key}-id`}>标识（id）</Label>
-                  <Input
-                    id={`${provider.key}-id`}
-                    value={provider.id}
-                    placeholder="如：moonshot"
-                    onChange={(event) => patchProvider(provider.key, { id: event.target.value.trim().toLowerCase() })}
-                  />
-                  <p className="text-xs text-muted-foreground">小写字母、数字、- 或 _，全局唯一。</p>
-                </div>
-                <div className="space-y-1.5">
-                  <Label>协议</Label>
-                  <Select
-                    value={provider.protocol}
-                    onValueChange={(value) => {
-                      if (value) patchProvider(provider.key, { protocol: value as ProviderProtocol })
-                    }}
+              </details>
+
+              <div className="mt-3 space-y-1.5">
+                <Label htmlFor={`${provider.key}-api-key`}>API 密钥</Label>
+                <Input
+                  id={`${provider.key}-api-key`}
+                  type="password"
+                  autoComplete="off"
+                  value={provider.apiKey}
+                  placeholder={provider.savedApiKey ? `已保存（${provider.savedApiKey}），留空即沿用` : '粘贴 API 密钥'}
+                  onChange={(event) => patchProvider(provider.key, { apiKey: event.target.value })}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {provider.savedApiKey
+                    ? '已保存密钥；直接点「测试连通性 / 拉取模型列表」即可用库内密钥，填写新值会覆盖。'
+                    : '密钥只存在你自己的电脑里（本机 PostgreSQL），不会上传到任何第三方。'}
+                </p>
+                {presetForProvider(provider)?.keyUrl && !provider.savedApiKey && (
+                  <a
+                    href={presetForProvider(provider)!.keyUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-block text-xs text-primary underline underline-offset-2"
                   >
-                    <SelectTrigger className="w-full">
-                      <SelectValue>{(value: string) => PROTOCOL_LABELS[value] ?? value}</SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {PROTOCOLS.map((protocol) => (
-                        <SelectItem key={protocol.value} value={protocol.value}>{protocol.label}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor={`${provider.key}-base-url`}>API 根地址</Label>
-                  <Input
-                    id={`${provider.key}-base-url`}
-                    value={provider.baseUrl}
-                    placeholder="https://api.example.com/v1"
-                    onChange={(event) => patchProvider(provider.key, { baseUrl: event.target.value })}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {provider.protocol === 'anthropic-messages'
-                      ? 'Anthropic 填 https://api.anthropic.com 或 …/v1。'
-                      : 'OpenAI 系填到 /v1 根地址，后端自动追加 /chat/completions。'}
-                  </p>
-                </div>
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor={`${provider.key}-api-key`}>API 密钥</Label>
-                  <Input
-                    id={`${provider.key}-api-key`}
-                    type="password"
-                    autoComplete="off"
-                    value={provider.apiKey}
-                    placeholder={provider.savedApiKey ? `已保存：${provider.savedApiKey}` : '粘贴 API 密钥'}
-                    onChange={(event) => patchProvider(provider.key, { apiKey: event.target.value })}
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {provider.savedApiKey
-                      ? '服务器已保存密钥（掩码显示）；留空保存则保留原密钥，填写新值会覆盖。'
-                      : '密钥只保存在你自己的后端，前端不会拿到明文。'}
-                  </p>
-                </div>
+                    去 {provider.label} 控制台获取密钥 ↗
+                  </a>
+                )}
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -1093,16 +1217,25 @@ export function AiSettingsGroup() {
                       </Button>
                     </div>
                   </div>
-                  <div className="mt-2 grid max-h-48 gap-1 overflow-y-auto sm:grid-cols-2">
+                  <div className="mt-2 grid max-h-56 gap-1 overflow-y-auto sm:grid-cols-2">
                     {picker.candidates.map((candidate) => (
-                      <label key={candidate.name} className="flex min-w-0 cursor-pointer items-center gap-2 text-xs">
+                      <label key={candidate.id} className="flex min-w-0 cursor-pointer items-center gap-2 text-xs">
                         <input
                           type="checkbox"
                           className="size-3.5 shrink-0 accent-primary"
                           checked={candidate.selected}
-                          onChange={() => toggleCandidate(provider.key, candidate.name)}
+                          onChange={() => toggleCandidate(provider.key, candidate.id)}
                         />
-                        <span className="truncate" title={candidate.name}>{candidate.name}</span>
+                        <span className="min-w-0">
+                          <span className="block truncate" title={candidate.id}>
+                            {candidate.label && candidate.label !== candidate.id ? candidate.label : candidate.id}
+                          </span>
+                          <span className="block truncate text-[11px] text-muted-foreground" title={candidate.id}>
+                            {candidate.label && candidate.label !== candidate.id ? `${candidate.id} · ` : ''}
+                            {candidate.contextWindow ? `上下文 ${formatTokens(candidate.contextWindow)}` : '上下文未知'}
+                            {candidate.maxOutputTokens ? ` · 最大输出 ${formatTokens(candidate.maxOutputTokens)}` : ''}
+                          </span>
+                        </span>
                       </label>
                     ))}
                   </div>
@@ -1112,10 +1245,12 @@ export function AiSettingsGroup() {
               <div className="mt-4 space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-medium text-muted-foreground">模型</p>
-                  <Button variant="outline" size="sm" onClick={() => addModel(provider.key)}><Plus />添加模型</Button>
+                  <Button variant="outline" size="sm" onClick={() => addModel(provider.key)}><Plus />自定义模型</Button>
                 </div>
                 {provider.models.length === 0 && (
-                  <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">尚未添加模型。</p>
+                  <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+                    还没有模型。点上方「拉取模型列表」勾选导入最快；个别网关不提供列表时再用「自定义模型」。
+                  </p>
                 )}
                 {provider.models.map((model) => (
                   <ModelCard

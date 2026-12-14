@@ -27,6 +27,10 @@ collector/config.local.yaml
 .env*
 !.env.example
 
+# Python 字节码（曾被误提交，pyc 随源码变动噪音很大）
+__pycache__/
+*.pyc
+
 # Local backup dumps
 backups/
 ops/logs/

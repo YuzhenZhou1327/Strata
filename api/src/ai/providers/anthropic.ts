@@ -5,6 +5,7 @@ import type { TokenUsage } from '../pricing'
 import { sseDataChunks } from './sse'
 import {
   resolveDynamicHeaders,
+  toModelInfo,
   trimSlash,
   type ChatRequest,
   type CompletionOutcome,
@@ -154,12 +155,12 @@ export const anthropicAdapter: ProviderAdapter = {
     }
   },
 
-  async listModels(input: ListModelsInput): Promise<string[]> {
+  async listModels(input: ListModelsInput) {
     const resp = await fetch(`${anthropicBase(input.baseUrl)}/models`, {
       headers: { 'x-api-key': input.apiKey, 'anthropic-version': ANTHROPIC_VERSION, ...resolveDynamicHeaders(input.defaultHeaders, undefined) },
     })
     if (!resp.ok) throw new Error(`HTTP_${resp.status}: ${(await resp.text().catch(() => '')).slice(0, 200)}`)
-    const body = (await resp.json().catch(() => ({}))) as { data?: { id?: string }[] }
-    return (body.data ?? []).map((item) => item.id).filter((id): id is string => Boolean(id))
+    const body = (await resp.json().catch(() => ({}))) as { data?: unknown[] }
+    return (body.data ?? []).map(toModelInfo).filter((item): item is NonNullable<typeof item> => item !== null)
   },
 }

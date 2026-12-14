@@ -9,14 +9,19 @@ const sourceStatus: Record<CollectionSource['status'], string> = {
 }
 
 function summary(run: CollectionRun): string {
-  if (run.status === 'running') return '采集中…'
-  if (run.status === 'all_disabled') return '所有来源已停用，请先编辑本地采集配置。'
-  if (run.status === 'config_error' || run.status === 'failed') return run.error ?? '采集失败，请查看采集服务日志。'
+  if (run.status === 'running') return '采集中…（可在下方查看各来源进度，完成后会自动刷新列表）'
+  if (run.status === 'all_disabled') return '所有来源已停用：请到 设置 → 采集配置 勾选「已启用」，或先保存一次采集设置。'
+  if (run.status === 'config_error') return `采集配置无效：${run.error ?? '请到 设置 → 采集配置 检查城市与频率设置'}`
+  if (run.status === 'failed') {
+    return `${run.error ?? '采集失败'} · 排查建议：确认网络/代理可用；到 设置 → 采集配置 把城市减少到一个、翻页数调小后重试；仍未解决请重启应用。`
+  }
   const completion = run.inserted ? `新增 ${run.inserted} 个岗位` : '没有新增岗位'
   const prefix = run.demo ? `模拟采集完成，${completion}` : run.inserted ? completion : `采集完成，${completion}`
   const failed = run.sources.filter((source) => unfinished.has(source.status)).length
   const scoring = run.scoring?.status === 'started' ? '，评分仍在进行' : run.scoring?.status === 'busy' ? '，评分任务忙，可稍后重试评分' : run.scoring?.status === 'failed' ? '，评分未能启动' : ''
-  return `${prefix}${failed ? `，${failed} 个来源未完成` : ''}${scoring}`
+  const allEmpty = !run.inserted && run.sources.length > 0 && run.sources.every((source) => source.status === 'empty')
+  const hint = allEmpty ? ' · 可能是关键词过窄或该城市暂无匹配；可在 设置 → 采集配置 调整城市，并到 推荐设置 放宽职能关键词' : ''
+  return `${prefix}${failed ? `，${failed} 个来源未完成` : ''}${scoring}${hint}`
 }
 
 export function CollectionControl({ onCompleted, settings, children }: { settings: ReactNode; children: ReactNode; onCompleted: () => void | Promise<void> }) {

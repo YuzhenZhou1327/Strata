@@ -116,30 +116,42 @@ const KIMI_CAPS: ModelCapabilities = {
 }
 
 /**
- * 从旧 env 引导出 AiSettings（兼容层：保持 .env/.env.example 与既有测试语义）。
+ * 从旧 env 引导出 AiSettings（兼容层：保持 .env 与既有测试语义）。
  * 仅在 app_settings 无 'ai' 行时使用；用户在设置栏保存过一次后以 DB 为准。
+ *
+ * 关键：桌面首启没有 env 密钥时**不种任何服务商**——空密钥的占位模型会让新手引导误判
+ * 「已配置 AI」，也让用户困惑于一个自己没配过的 kimi 条目。只有显式给了 MOONSHOT_API_KEY
+ * （老 docker 部署 / 开发者 .env）才注入这条兼容服务商。
  */
 export function aiSettingsFromEnv(): AiSettings {
-  const moonshotModel = process.env.MOONSHOT_MODEL || 'kimi-k3.1-pro'
-  const moonshot: ProviderSetting = providerSettingSchema.parse({
-    id: 'moonshot',
-    label: 'Moonshot',
-    protocol: 'openai-completions',
-    baseUrl: process.env.MOONSHOT_BASE_URL || 'https://api.moonshot.cn/v1',
-    apiKey: process.env.MOONSHOT_API_KEY ?? '',
-    models: [{
-      id: 'kimi-default',
-      label: moonshotModel,
-      model: moonshotModel,
-      maxCompletionTokens: 2000,
-      capabilities: KIMI_CAPS,
-      pricing: envPricesFor(moonshotModel),
-    }],
-  })
+  const moonshotKey = process.env.MOONSHOT_API_KEY?.trim() ?? ''
+  const providers: ProviderSetting[] = []
+  const seenModelIds = new Set<string>()
+  const seenModels = new Set<string>()
 
-  const providers: ProviderSetting[] = [moonshot]
-  const seenModelIds = new Set(moonshot.models.map((m) => m.id))
-  const seenModels = new Set(moonshot.models.map((m) => m.model))
+  if (moonshotKey) {
+    const moonshotModel = process.env.MOONSHOT_MODEL || 'kimi-k3.1-pro'
+    const moonshot: ProviderSetting = providerSettingSchema.parse({
+      id: 'moonshot',
+      label: 'Moonshot',
+      protocol: 'openai-completions',
+      baseUrl: process.env.MOONSHOT_BASE_URL || 'https://api.moonshot.cn/v1',
+      apiKey: moonshotKey,
+      models: [{
+        id: 'kimi-default',
+        label: moonshotModel,
+        model: moonshotModel,
+        maxCompletionTokens: 2000,
+        capabilities: KIMI_CAPS,
+        pricing: envPricesFor(moonshotModel),
+      }],
+    })
+    providers.push(moonshot)
+    for (const model of moonshot.models) {
+      seenModelIds.add(model.id)
+      seenModels.add(model.model)
+    }
+  }
 
   // 旧版 AI_CHAT_MODEL_CATALOG_JSON（apiKeyEnv 间接寻址）按 (provider, baseUrl) 归组为新 providers
   const raw = process.env.AI_CHAT_MODEL_CATALOG_JSON?.trim()
@@ -165,6 +177,7 @@ export function aiSettingsFromEnv(): AiSettings {
       for (const entry of legacy) {
         if (!entry.enabled) continue
         if (seenModelIds.has(entry.id) || seenModels.has(entry.model)) continue
+        const apiKey = process.env[entry.apiKeyEnv] ?? ''
         seenModelIds.add(entry.id)
         seenModels.add(entry.model)
         const groupKey = `${slug(entry.provider)}@${entry.baseUrl}`
@@ -178,7 +191,7 @@ export function aiSettingsFromEnv(): AiSettings {
             label: entry.provider,
             protocol: 'openai-completions',
             baseUrl: entry.baseUrl,
-            apiKey: process.env[entry.apiKeyEnv] ?? '',
+            apiKey,
             models: [],
           })
           providers.push(group)
@@ -199,9 +212,10 @@ export function aiSettingsFromEnv(): AiSettings {
 
   const budgetRaw = process.env.AI_DAILY_BUDGET_CNY?.trim()
   const budget = Number(budgetRaw)
+  const firstModelId = providers[0]?.models[0]?.id ?? null
   return aiSettingsSchema.parse({
     enabled: envBool('AI_CHAT_ENABLED'),
-    defaultModelId: 'kimi-default',
+    defaultModelId: firstModelId,
     scoringModelId: null,
     reportModelId: null,
     // 0 是合法值：预算归零即全面熔断；仅非数字/负数时回落默认 2。

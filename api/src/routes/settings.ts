@@ -42,7 +42,41 @@ const testBodySchema = z.object({
   protocol: z.enum(['openai-completions', 'anthropic-messages']).optional(),
   baseUrl: z.string().url().optional(),
   apiKey: z.string().optional(),
+  /** 临时测试用哪个上游模型名；缺省 'test' */
+  model: z.string().optional(),
+  /** 预设带来的固定请求头（OpenCode Go 必须带 x-opencode-session） */
+  defaultHeaders: z.record(z.string(), z.string()).optional(),
 })
+
+const modelsBodySchema = z.object({
+  protocol: z.enum(['openai-completions', 'anthropic-messages']),
+  baseUrl: z.string().url(),
+  /** 可省略：已保存过的服务商只给 providerId，服务端用库里真实密钥 */
+  apiKey: z.string().optional(),
+  providerId: z.string().optional(),
+  defaultHeaders: z.record(z.string(), z.string()).optional(),
+})
+
+/** 已存服务商：按 id 找；找不到再按 (协议, 根地址) 找（新建卡片沿用预设时也能复用密钥）。 */
+function storedProvider(input: { providerId?: string; protocol?: string; baseUrl?: string }) {
+  const providers = getSettings().ai.providers
+  if (input.providerId) {
+    const byId = providers.find((provider) => provider.id === input.providerId)
+    if (byId) return byId
+  }
+  if (input.protocol && input.baseUrl) {
+    const base = input.baseUrl.replace(/\/+$/, '')
+    return providers.find((provider) => provider.protocol === input.protocol && provider.baseUrl.replace(/\/+$/, '') === base)
+  }
+  return undefined
+}
+
+/** 前端只拿得到掩码：掩码/空串一律落回库里真实密钥。 */
+function realKey(incoming: string | undefined, stored: { apiKey: string } | undefined): string {
+  const value = incoming?.trim() ?? ''
+  if (value && !value.startsWith(MASK)) return value
+  return stored?.apiKey ?? ''
+}
 
 export const settingsRoute = new Hono()
   .get('/', async (c) => {
@@ -68,35 +102,46 @@ export const settingsRoute = new Hono()
     const body = await c.req.json().catch(() => null)
     const parsed = testBodySchema.safeParse(body)
     if (!parsed.success) return c.json({ error: '参数无效' }, 400)
-    // 已保存条目优先；否则用临时 protocol/baseUrl/apiKey
-    if (parsed.data.providerId || parsed.data.modelId) {
-      let entry = parsed.data.modelId ? catalogEntry(parsed.data.modelId) : undefined
-      if (!entry && parsed.data.providerId) {
-        // 只给 providerId 时测该服务商的第一个模型（服务商本身不是目录条目）
-        const provider = getSettings().ai.providers.find((p) => p.id === parsed.data.providerId && p.enabled)
-        const firstModel = provider?.models[0]
-        if (firstModel) entry = catalogEntry(firstModel.id)
+    const data = parsed.data
+    // 已保存条目优先：直接用库里的密钥与固定头（含 provider 未配置模型的新手场景）
+    if (data.providerId || data.modelId) {
+      const saved = data.modelId ? catalogEntry(data.modelId) : null
+      const provider = storedProvider({ providerId: data.providerId ?? saved?.provider, protocol: data.protocol, baseUrl: data.baseUrl })
+      if (saved && !provider) {
+        return c.json(await pingModel(saved.protocol, saved.baseUrl, saved.apiKey, saved.model, saved.defaultHeaders))
       }
-      if (!entry) return c.json({ ok: false, error: '模型不存在（或该服务商下还没有已保存的模型）' }, 404)
-      return c.json(await pingModel(entry.protocol, entry.baseUrl, entry.apiKey, entry.model, entry.defaultHeaders))
+      if (!provider) return c.json({ ok: false, error: '服务商不存在，请保存后再试' }, 404)
+      const modelName = data.model?.trim()
+        || saved?.model
+        || provider.models[0]?.model
+        || 'test'
+      const apiKey = realKey(data.apiKey, provider)
+      if (!apiKey) return c.json({ ok: false, error: '该服务商还没有保存密钥，请先填写并保存。' }, 400)
+      return c.json(await pingModel(provider.protocol, provider.baseUrl, apiKey, modelName, provider.defaultHeaders))
     }
-    if (!parsed.data.protocol || !parsed.data.baseUrl || !parsed.data.apiKey) {
-      return c.json({ error: '缺少 protocol/baseUrl/apiKey' }, 400)
+    // 临时凭据：providerId 尚未分配的新卡片
+    if (!data.protocol || !data.baseUrl) {
+      return c.json({ error: '缺少 protocol/baseUrl' }, 400)
     }
-    return c.json(await pingModel(parsed.data.protocol, parsed.data.baseUrl, parsed.data.apiKey, 'test', {}))
+    const stored = storedProvider({ protocol: data.protocol, baseUrl: data.baseUrl })
+    const apiKey = realKey(data.apiKey, stored)
+    if (!apiKey) return c.json({ ok: false, error: '请先填写 API 密钥。' }, 400)
+    const defaultHeaders = data.defaultHeaders ?? stored?.defaultHeaders ?? {}
+    return c.json(await pingModel(data.protocol, data.baseUrl, apiKey, data.model?.trim() || 'test', defaultHeaders))
   })
   .post('/ai/models', async (c) => {
-    const body = await c.req.json().catch(() => null)
-    const parsed = z.object({
-      protocol: z.enum(['openai-completions', 'anthropic-messages']),
-      baseUrl: z.string().url(),
-      apiKey: z.string().min(1),
-      // 保存前的临时拉取也可能带会话粘性头（如 OpenCode Go 的 x-opencode-session 占位符）
-      defaultHeaders: z.record(z.string(), z.string()).optional(),
-    }).safeParse(body)
+    const parsed = modelsBodySchema.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) return c.json({ error: '参数无效' }, 400)
+    const data = parsed.data
+    const stored = storedProvider(data)
+    const apiKey = realKey(data.apiKey, stored)
+    if (!apiKey) return c.json({ error: '请先填写 API 密钥。' }, 400)
     try {
-      const models = await providerAdapter(parsed.data.protocol).listModels(parsed.data)
+      const models = await providerAdapter(data.protocol).listModels({
+        baseUrl: data.baseUrl,
+        apiKey,
+        defaultHeaders: data.defaultHeaders ?? stored?.defaultHeaders ?? {},
+      })
       return c.json({ models })
     } catch (error) {
       return c.json({ error: error instanceof Error ? error.message.slice(0, 200) : '拉取失败' }, 400)

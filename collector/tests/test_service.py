@@ -15,6 +15,18 @@ class ServiceTest(unittest.TestCase):
         with service.STATE_LOCK:
             service.TASKS[first["id"]]["status"] = "completed"
 
+    def test_failed_run_surfaces_cause_in_error(self):
+        """异常不能被吞成「请查看日志」：前端要能看到具体原因。"""
+        with patch.object(service, "execute"):
+            task, _ = service.start_task(None)
+        with patch("collector.src.service.run_collection", side_effect=RuntimeError("boom")):
+            service.execute(task["id"], None)
+        with service.STATE_LOCK:
+            saved = dict(service.TASKS[task["id"]])
+        self.assertEqual(saved["status"], "failed")
+        self.assertIn("RuntimeError: boom", saved["error"])
+        self.assertIn("设置 → 采集配置", saved["error"])
+
 
 class RunConfigTest(unittest.TestCase):
     def test_run_collection_uses_injected_config(self):

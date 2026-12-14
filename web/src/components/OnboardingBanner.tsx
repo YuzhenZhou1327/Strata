@@ -49,7 +49,13 @@ export function OnboardingBanner({ onOpenSettings }: { onOpenSettings: () => voi
         repository.listJobs().catch(() => null),
       ])
       setState({
-        aiConfigured: Boolean((settings?.ai.providers ?? []).some((provider: { enabled: boolean; models: unknown[] }) => provider.enabled && provider.models.length > 0)),
+        // 只认「AI 已启用 + 至少一个启用且有密钥且带模型的服务商」；
+        // 空密钥的占位服务商（旧版本首启遗留的 kimi）不算已配置。
+        aiConfigured: Boolean(settings?.ai.enabled) && (settings?.ai.providers ?? []).some((provider: {
+          enabled: boolean
+          apiKey: string
+          models: unknown[]
+        }) => provider.enabled && Boolean(provider.apiKey?.trim()) && provider.models.length > 0),
         preferencesFilled: Boolean(preferences && (preferences.roles.length > 0 || preferences.backgroundText)),
         jobsCollected: Boolean(jobs && jobs.length > 0),
       })

@@ -236,7 +236,7 @@ test('listModels 无会话键时占位符展开为随机 UUID（网关要求头�
       apiKey: 'k',
       defaultHeaders: { 'x-opencode-session': '{{conversation}}' },
     })
-    assert.deepEqual(models, ['m1'])
+    assert.deepEqual(models.map((model) => model.id), ['m1'])
     assert.match(sessionHeader, /^[0-9a-f-]{36}$/)
   } finally {
     globalThis.fetch = original

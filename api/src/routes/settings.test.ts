@@ -143,6 +143,147 @@ test('POST /settings/ai/test 临时凭据连通性测试', async () => {
   assert.equal(failBody.ok, false)
 })
 
+test('首启无 env 密钥时不种入任何服务商（不再出现占位的 kimi 条目）', async () => {
+  const saved = process.env.MOONSHOT_API_KEY
+  delete process.env.MOONSHOT_API_KEY
+  try {
+    const body = await (await app.request('/settings')).json()
+    assert.deepEqual(body.ai.providers, [])
+    assert.equal(body.ai.defaultModelId, null)
+  } finally {
+    process.env.MOONSHOT_API_KEY = saved
+  }
+})
+
+test('POST /settings/ai/models 支持 providerId：掩码/缺省密钥回落到库内真实密钥，并带回上下文信息', async () => {
+  // 先保存一个带固定头的服务商（模拟 OpenCode Go）
+  const saved = await (
+    await app.request('/settings/ai', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        enabled: true,
+        defaultModelId: null,
+        scoringModelId: null,
+        reportModelId: null,
+        dailyBudgetCny: 2,
+        budgetEnforce: false,
+        providers: [{
+          id: 'gateway',
+          label: '网关',
+          protocol: 'openai-completions',
+          baseUrl: 'https://gateway.example.com/v1',
+          apiKey: 'real-secret',
+          enabled: true,
+          defaultHeaders: { 'x-opencode-session': '{{conversation}}' },
+          models: [],
+        }],
+      }),
+    })
+  ).json()
+  assert.ok(saved.ai.providers[0].apiKey.startsWith('•••'))
+
+  const original = globalThis.fetch
+  let headers: Record<string, string> = {}
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    headers = init?.headers as Record<string, string>
+    return new Response(JSON.stringify({
+      data: [
+        { id: 'claude-sonnet-5', display_name: 'Claude Sonnet 5', context_length: 200000, max_completion_tokens: 64000 },
+        { id: 'qwen4-max' },
+      ],
+    }), { status: 200 })
+  }) as typeof fetch
+  try {
+    // 前端只拿得到掩码：传掩码也必须能用库内真实密钥
+    const response = await app.request('/settings/ai/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        protocol: 'openai-completions',
+        baseUrl: 'https://gateway.example.com/v1',
+        providerId: 'gateway',
+        apiKey: '•••cret',
+      }),
+    })
+    assert.equal(response.status, 200)
+    const body = await response.json()
+    assert.equal(body.models[0].id, 'claude-sonnet-5')
+    assert.equal(body.models[0].label, 'Claude Sonnet 5')
+    assert.equal(body.models[0].contextWindow, 200000)
+    assert.equal(body.models[0].maxOutputTokens, 64000)
+    assert.equal(body.models[1].contextWindow, undefined)
+    // 预设的会话粘性头随拉取请求下发
+    assert.match(headers['x-opencode-session'], /^[0-9a-f-]{36}$/)
+    assert.equal(headers.Authorization, 'Bearer real-secret')
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('POST /settings/ai/test 支持 providerId 且无需已有模型，带库内固定头测试', async () => {
+  await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      enabled: true,
+      defaultModelId: null,
+      scoringModelId: null,
+      reportModelId: null,
+      dailyBudgetCny: 2,
+      budgetEnforce: false,
+      providers: [{
+        id: 'gateway',
+        label: '网关',
+        protocol: 'openai-completions',
+        baseUrl: 'https://gateway.example.com/v1',
+        apiKey: 'real-secret',
+        enabled: true,
+        defaultHeaders: { 'x-opencode-session': '{{conversation}}' },
+        models: [],
+      }],
+    }),
+  })
+  const original = globalThis.fetch
+  let headers: Record<string, string> = {}
+  let body: Record<string, unknown> = {}
+  globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+    headers = init?.headers as Record<string, string>
+    body = JSON.parse(String(init?.body))
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }), { status: 200 })
+  }) as typeof fetch
+  try {
+    const response = await app.request('/settings/ai/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ providerId: 'gateway', model: 'qwen4-max' }),
+    })
+    const result = await response.json()
+    assert.equal(result.ok, true)
+    assert.equal(body.model, 'qwen4-max')
+    assert.equal(headers['x-opencode-session'] !== undefined, true)
+    assert.equal(new RegExp('^[0-9a-f-]{36}$').test(headers['x-opencode-session']), true)
+    assert.equal(headers.Authorization, 'Bearer real-secret')
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('GET /api/preferences 首访创建默认单例而不是 404', async () => {
+  const { preferencesRoute } = await import('./preferences')
+  const preferencesApp = new Hono().route('/api/preferences', preferencesRoute)
+  await db.delete(schema.preferences)
+  const first = await preferencesApp.request('/api/preferences')
+  assert.equal(first.status, 200)
+  const body = await first.json()
+  assert.equal(body.id, '00000000-0000-4000-8000-000000000001')
+  assert.deepEqual(body.roles, [])
+  // 再读一次不会新建第二行
+  const second = await preferencesApp.request('/api/preferences')
+  assert.equal((await second.json()).id, body.id)
+  assert.equal((await db.select().from(schema.preferences)).length, 1)
+})
+
 test('POST /settings/ai/models 拉取模型列表', async () => {
   const original = globalThis.fetch
   globalThis.fetch = (async (input: unknown) => {
@@ -156,7 +297,8 @@ test('POST /settings/ai/models 拉取模型列表', async () => {
       body: JSON.stringify({ protocol: 'openai-completions', baseUrl: 'https://example.com/v1', apiKey: 'k' }),
     })
     assert.equal(response.status, 200)
-    assert.deepEqual((await response.json()).models, ['model-a', 'model-b'])
+    const body = await response.json()
+    assert.deepEqual(body.models.map((model: { id: string }) => model.id), ['model-a', 'model-b'])
   } finally {
     globalThis.fetch = original
   }

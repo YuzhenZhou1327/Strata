@@ -44,13 +44,35 @@ function parseOr<T>(schema: { safeParse: (input: unknown) => { success: boolean;
   return fallback
 }
 
+/**
+ * 清掉旧版本首启自动种入的占位服务商（moonshot + kimi-default 且无密钥）。
+ * 这类条目没有任何凭据、永远不可用，只会让用户以为「自己配过 AI」；用户真正填过密钥的
+ * Moonshot 不受影响。
+ */
+function stripLegacySeed(ai: AiSettings): AiSettings {
+  const providers = ai.providers.filter((provider) => !(
+    provider.id === 'moonshot'
+    && !provider.apiKey
+    && provider.models.length === 1
+    && provider.models[0].id === 'kimi-default'
+  ))
+  if (providers.length === ai.providers.length) return ai
+  const knownIds = new Set(providers.flatMap((provider) => provider.models.map((model) => model.id)))
+  const keep = (id: string | null) => (id && knownIds.has(id) ? id : null)
+  return {
+    ...ai,
+    providers,
+    defaultModelId: keep(ai.defaultModelId) ?? providers[0]?.models[0]?.id ?? null,
+  }
+}
+
 /** 启动时装载：DB 有行用 DB，缺行用 env 引导视图（不写回 DB，首次在设置栏保存时才落盘）。 */
 export async function loadSettings(): Promise<AppSettings> {
   const rows = await db.select().from(appSettings)
   const byKey = new Map(rows.map((row) => [row.key, row.value]))
   const fallback = appSettingsFromEnv()
   const ai = byKey.has(KEY_AI)
-    ? parseOr(aiSettingsSchema, byKey.get(KEY_AI), fallback.ai, 'ai')
+    ? stripLegacySeed(parseOr(aiSettingsSchema, byKey.get(KEY_AI), fallback.ai, 'ai'))
     : fallback.ai
   const collector = byKey.has(KEY_COLLECTOR)
     ? parseOr(collectorSettingsSchema, byKey.get(KEY_COLLECTOR), collectorSettingsDefaults(), 'collector')

@@ -5,7 +5,7 @@
 import { app, BrowserWindow, Menu, dialog, protocol, session } from 'electron'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
@@ -21,6 +21,7 @@ protocol.registerSchemesAsPrivileged([
 
 // ---------------------------------------------------------------------------
 // 日志：userData/logs/desktop.log
+// 桌面版没有可看的 stdout：只写文件，且带轮转与上限，避免任何回显环路把硬盘写满。
 // ---------------------------------------------------------------------------
 const userData = app.getPath('userData')
 const dbDir = path.join(userData, 'db')
@@ -28,34 +29,72 @@ const uploadsDir = path.join(userData, 'uploads')
 const logsDir = path.join(userData, 'logs')
 for (const dir of [dbDir, uploadsDir, logsDir]) mkdirSync(dir, { recursive: true })
 const logFile = path.join(logsDir, 'desktop.log')
+const rotatedLogFile = path.join(logsDir, 'desktop.old.log')
+/** 单个日志文件上限；超过即轮转，只留一份旧档。 */
+const LOG_MAX_BYTES = 8 * 1024 * 1024
 
-const debugToConsole = process.env.STRATA_DEBUG === '1'
+/**
+ * 启动时轮转：装机用户的日志只增不减曾在异常回显环里涨到 800MB+。
+ * 超限就把当前文件改名成 desktop.old.log（覆盖上一份），重新开写。
+ */
+function rotateLogIfNeeded(): void {
+  try {
+    if (!existsSync(logFile)) return
+    if (statSync(logFile).size < LOG_MAX_BYTES) return
+    try {
+      rmSync(rotatedLogFile, { force: true })
+    } catch {
+      // 旧档删不掉不影响继续写
+    }
+    renameSync(logFile, rotatedLogFile)
+  } catch {
+    // 轮转失败不阻断主流程
+  }
+}
 
-function log(message: string) {
-  const line = `[${new Date().toISOString()}] ${message.replace(/\s+$/, '')}`
+rotateLogIfNeeded()
+
+const debugToConsole = process.env.STRATA_DEBUG === '1' && Boolean(process.stdout.isTTY)
+
+function writeLogLine(line: string): void {
   try {
     appendFileSync(logFile, `${line}\n`)
   } catch {
     // 日志失败不阻断主流程
   }
-  // 桌面进程的 stdout 宿主不可靠：socket 写失败以异步 EPIPE 冒泡，同步
-  // try/catch 拦不住，会与 uncaughtException 处理器互触发成死循环。默认
-  // 只写文件；STRATA_DEBUG=1 时才回显控制台。
+}
+
+function log(message: string): void {
+  writeLogLine(`[${new Date().toISOString()}] ${message.replace(/\s+$/, '')}`)
+  // 桌面进程的 stdout 宿主不可靠：socket 写失败以异步 EPIPE 冒泡，同步 try/catch
+  // 拦不住，会与 uncaughtException 处理器互触发成死循环。因此只在交互式终端 +
+  // STRAATA_DEBUG=1 时才回显。
   if (debugToConsole) {
     try {
-      console.log(line)
+      process.stdout.write(`${message}\n`)
     } catch {
       // 忽略控制台故障
     }
   }
 }
 
-// 桌面进程没有可看的 stdout：任何未捕获异常先落日志，避免整窗闪退。
+// 未捕获异常：先落日志，避免整窗闪退。必须防重入——处理器自身写日志时报错会再次
+// 触发 uncaughtException，形成指数级刷盘；同时限制同一错误的记录次数。
+let handlingFatal = false
+const fatalCounter = new Map<string, number>()
+
 process.on('uncaughtException', (error) => {
+  if (handlingFatal) return
+  handlingFatal = true
   try {
-    log(`未捕获异常：${error instanceof Error ? error.stack : String(error)}`)
-  } catch {
-    // 兜底自身不能再抛
+    const text = error instanceof Error ? (error.stack ?? error.message) : String(error)
+    const fingerprint = text.split('\n').slice(0, 2).join('|').slice(0, 160)
+    const seen = (fatalCounter.get(fingerprint) ?? 0) + 1
+    fatalCounter.set(fingerprint, seen)
+    if (seen <= 3) writeLogLine(`[${new Date().toISOString()}] 未捕获异常（第 ${seen} 次）：${text}`)
+    else if (seen === 4) writeLogLine(`[${new Date().toISOString()}] 同类未捕获异常已重复出现，后续不再记录：${fingerprint}`)
+  } finally {
+    handlingFatal = false
   }
 })
 
@@ -255,12 +294,24 @@ function loadDbCredentials(defaultUser: string): DbCredentials {
 }
 
 /** 采集 sidecar：打包态用内置 exe；开发态尽力用 uv 跑源码，缺 Python 则跳过（不影响主功能）。 */
-function startCollector(apiPort: number, collectorPort: number) {
+function startCollector(apiPort: number, collectorPort: number, proxyUrl: string | null) {
   const baseEnv = {
     ...process.env,
     API_BASE: `http://127.0.0.1:${apiPort}`,
     COLLECTOR_HOST: '127.0.0.1',
     COLLECTOR_PORT: String(collectorPort),
+    // 关键：宿主环境里的 NO_PROXY 可能带 IPv6 字面量（如 [::1]），httpx 解析会直接抛
+    // InvalidURL: Invalid port——历史表现就是「采集执行失败」且日志无从查起。
+    // 这里统一覆盖成只含回环名字的安全值（Windows env 大小写不敏感，两条都要写）。
+    NO_PROXY: '127.0.0.1,localhost',
+    no_proxy: '127.0.0.1,localhost',
+    ...(proxyUrl ? { HTTPS_PROXY: proxyUrl, HTTP_PROXY: proxyUrl, https_proxy: proxyUrl, http_proxy: proxyUrl } : {}),
+  }
+  if (!proxyUrl) {
+    // 没有系统代理时清掉宿主可能遗留的代理变量，避免采集器把本机请求也送进代理
+    for (const key of ['HTTPS_PROXY', 'HTTP_PROXY', 'ALL_PROXY', 'https_proxy', 'http_proxy', 'all_proxy'] as const) {
+      delete (baseEnv as Record<string, unknown>)[key]
+    }
   }
   if (isPackaged) {
     const exe = path.join(process.resourcesPath, 'collector', 'strata-collector.exe')
@@ -383,7 +434,7 @@ async function startBackend(): Promise<string> {
   apiOrigin = `http://127.0.0.1:${apiPort}`
   installAppProtocol(webDist)
 
-  startCollector(apiPort, collectorPort)
+  startCollector(apiPort, collectorPort, proxyUrl)
 
   const url = `http://127.0.0.1:${apiPort}`
   await waitForHttp(`${url}/api/health`, 60_000)

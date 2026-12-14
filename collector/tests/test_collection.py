@@ -1,7 +1,10 @@
 import unittest
 from unittest.mock import patch
 
+import httpx
+
 from collector.src.__main__ import run_collection
+from collector.src.ingest import fetch_preferences
 
 
 def config(enabled=True):
@@ -12,6 +15,19 @@ def config(enabled=True):
 
 
 PREFS = {"roles": ["产品经理"], "locations": ["上海"], "salaryMin": None, "experienceMin": None, "keywordsInclude": [], "keywordsExclude": []}
+
+
+class FetchPreferencesTest(unittest.TestCase):
+    def test_missing_preferences_falls_back_to_empty(self):
+        """偏好接口 404/不可用不能让整轮采集失败（曾导致只显示「采集执行失败」）。"""
+        request = httpx.Request("GET", "http://127.0.0.1:1/api/preferences")
+        response = httpx.Response(404, request=request)
+        with patch("collector.src.ingest.httpx.get", return_value=response):
+            self.assertEqual(fetch_preferences(), {})
+
+    def test_connection_error_falls_back_to_empty(self):
+        with patch("collector.src.ingest.httpx.get", side_effect=httpx.ConnectError("refused")):
+            self.assertEqual(fetch_preferences(), {})
 
 
 class CollectionRunTest(unittest.TestCase):

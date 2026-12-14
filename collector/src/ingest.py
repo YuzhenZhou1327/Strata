@@ -41,9 +41,18 @@ def ingest_jobs(jobs: list[dict]) -> dict:
 
 
 def fetch_preferences() -> dict:
-    resp = httpx.get(f"{API_BASE}/api/preferences", timeout=15)
-    resp.raise_for_status()
-    return resp.json()
+    """读偏好；api 端异常时退回空偏好（采集照常跑，只是不做偏好筛选）。
+
+    桌面首启/后端刚重启时 preferences 可能还不可用，历史实现在这里抛异常会让整轮
+    采集直接失败并只显示「采集执行失败」，用户完全无从判断。
+    """
+    try:
+        resp = httpx.get(f"{API_BASE}/api/preferences", timeout=15)
+        resp.raise_for_status()
+        return resp.json()
+    except (httpx.HTTPError, ValueError) as error:
+        log.warning("读取偏好失败，按空偏好继续采集：%s", error)
+        return {}
 
 
 def fetch_existing_job_urls() -> set[str]:

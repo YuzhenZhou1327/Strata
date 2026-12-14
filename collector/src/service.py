@@ -1,5 +1,6 @@
 """空闲时等待任务的内部采集服务；不提供任意命令或外部调度能力。"""
 import json
+import logging
 import os
 import threading
 import uuid
@@ -9,6 +10,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .__main__ import run_collection
 from .config import ConfigError, validate_config
 from .ingest import request_scoring
+
+log = logging.getLogger("service")
 
 HOST = os.environ.get("COLLECTOR_HOST", "127.0.0.1")
 PORT = int(os.environ.get("COLLECTOR_PORT", "8787"))
@@ -43,11 +46,22 @@ def execute(task_id: str, config: dict | None) -> None:
         with STATE_LOCK:
             TASKS[task_id].update(report, collectionStatus=collection_status, scoring=scoring, status=status, completedAt=now(), error=None)
     except ConfigError as error:
+        log.exception("采集配置无效")
         with STATE_LOCK:
             TASKS[task_id].update(status="config_error", completedAt=now(), error=str(error), sources=[], scoring={"status": "skipped"})
-    except Exception:
+    except Exception as error:  # noqa: BLE001 - 任务线程必须吞掉异常并落盘可读原因
+        # 以前只写死一句「请查看采集服务日志」且不打印 traceback，线上无从排查；
+        # 现在 traceback 进日志、具体原因进 task.error（前端直接展示）。
+        log.exception("采集执行异常")
+        detail = f"{type(error).__name__}: {error}"[:300]
         with STATE_LOCK:
-            TASKS[task_id].update(status="failed", completedAt=now(), error="采集执行失败，请查看采集服务日志", sources=[], scoring={"status": "skipped"})
+            TASKS[task_id].update(
+                status="failed",
+                completedAt=now(),
+                error=f"采集执行失败（{detail}）。可在 设置 → 采集配置 降低范围后重试。",
+                sources=[],
+                scoring={"status": "skipped"},
+            )
 
 
 def start_task(config: dict | None) -> tuple[dict, int]:

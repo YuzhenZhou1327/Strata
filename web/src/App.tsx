@@ -82,6 +82,12 @@ function AppShell() {
   const { settings } = useWorkbench()
   const [settingsOpen, setSettingsOpen] = useState(false)
   const visibleItems = navItems.filter((item) => settings.modules[item.module])
+  // 其它面板（如 AI 助手的空状态）可以直接唤出设置对话框
+  useEffect(() => {
+    const open = () => setSettingsOpen(true)
+    window.addEventListener('strata:open-settings', open)
+    return () => window.removeEventListener('strata:open-settings', open)
+  }, [])
   return (
     <div className="flex min-h-screen bg-background">
       <RouteMemory />

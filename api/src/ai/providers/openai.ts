@@ -5,6 +5,7 @@ import { usageFromOpenAI } from '../budget'
 import { sseDataChunks } from './sse'
 import {
   resolveDynamicHeaders,
+  toModelInfo,
   trimSlash,
   type ChatRequest,
   type CompletionOutcome,
@@ -108,13 +109,13 @@ export const openaiAdapter: ProviderAdapter = {
     }
   },
 
-  async listModels(input: ListModelsInput): Promise<string[]> {
+  async listModels(input: ListModelsInput) {
     const resp = await fetch(`${trimSlash(input.baseUrl)}/models`, {
       headers: { Authorization: `Bearer ${input.apiKey}`, ...resolveDynamicHeaders(input.defaultHeaders, undefined) },
     })
     if (!resp.ok) throw new Error(`HTTP_${resp.status}: ${(await resp.text().catch(() => '')).slice(0, 200)}`)
-    const body = (await resp.json().catch(() => ({}))) as { data?: { id?: string }[]; models?: { id?: string }[] }
+    const body = (await resp.json().catch(() => ({}))) as { data?: unknown[]; models?: unknown[] }
     const list = body.data ?? body.models ?? []
-    return list.map((item) => item.id).filter((id): id is string => Boolean(id))
+    return list.map(toModelInfo).filter((item): item is NonNullable<typeof item> => item !== null)
   },
 }
