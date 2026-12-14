@@ -39,14 +39,19 @@ const LOG_MAX_BYTES = 8 * 1024 * 1024
  */
 function rotateLogIfNeeded(): void {
   try {
-    if (!existsSync(logFile)) return
-    if (statSync(logFile).size < LOG_MAX_BYTES) return
-    try {
-      rmSync(rotatedLogFile, { force: true })
-    } catch {
-      // 旧档删不掉不影响继续写
+    if (existsSync(logFile) && statSync(logFile).size >= LOG_MAX_BYTES) {
+      try {
+        rmSync(rotatedLogFile, { force: true })
+      } catch {
+        // 旧档删不掉不影响继续写
+      }
+      renameSync(logFile, rotatedLogFile)
     }
-    renameSync(logFile, rotatedLogFile)
+    // 旧档也要有上限：老版本留下的失控文件（曾有 800MB）不会再被读取，
+    // 留着只占磁盘，发现超限就直接删掉。
+    if (existsSync(rotatedLogFile) && statSync(rotatedLogFile).size >= LOG_MAX_BYTES) {
+      rmSync(rotatedLogFile, { force: true })
+    }
   } catch {
     // 轮转失败不阻断主流程
   }
