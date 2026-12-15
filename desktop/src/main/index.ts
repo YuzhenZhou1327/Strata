@@ -1,6 +1,7 @@
 // Strata 桌面端 Electron 主进程。
 // 职责：内嵌 PG 生命周期、api 子进程、单源加载渲染页面、优雅退出。
-// 打包后数据全部落在系统 userData（win %APPDATA%/Strata，mac ~/Library/Application Support/Strata），
+// 打包后数据全部落在系统 userData（取 package.json 的 name：strata-desktop，
+// 即 win %APPDATA%\strata-desktop、mac ~/Library/Application Support/strata-desktop），
 // 安装目录零写入。
 import { app, BrowserWindow, Menu, dialog, protocol, session } from 'electron'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
