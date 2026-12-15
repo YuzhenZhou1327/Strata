@@ -3,13 +3,14 @@
 // 打包后数据全部落在系统 userData（取 package.json 的 name：strata-desktop，
 // 即 win %APPDATA%\strata-desktop、mac ~/Library/Application Support/strata-desktop），
 // 安装目录零写入。
-import { app, BrowserWindow, Menu, dialog, protocol, session } from 'electron'
+import { app, BrowserWindow, Menu, dialog, protocol, session, shell } from 'electron'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { BROWSER_PAGE_HTML, BROWSER_ROUTE } from './browserPage'
 
 const isPackaged = app.isPackaged
 
@@ -149,6 +150,12 @@ function installAppProtocol(webDist: string) {
           status: 502,
           headers: { 'Content-Type': 'application/json; charset=utf-8' },
         })
+      })
+    }
+    if (pathname === BROWSER_ROUTE) {
+      return new Response(BROWSER_PAGE_HTML, {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
       })
     }
     const relative = pathname.replace(/^\/+/, '')
@@ -580,6 +587,49 @@ async function startBackend(): Promise<string> {
 }
 
 // ---------------------------------------------------------------------------
+// 内置浏览器：投递链接等外链在带地址栏的窗口里打开（默认行为是裸窗口，看不到链接）
+// ---------------------------------------------------------------------------
+function openInAppBrowser(target: string) {
+  if (!/^https?:\/\//i.test(target)) return
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    minWidth: 900,
+    minHeight: 600,
+    title: 'Strata 内置浏览器',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false,
+      webviewTag: true,
+    },
+  })
+  win.once('ready-to-show', () => win.show())
+  // 工具栏页的「在系统浏览器中打开」用 window.open 触发：交给系统浏览器
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  win.loadURL(`${APP_ORIGIN}${BROWSER_ROUTE}?url=${encodeURIComponent(target)}`)
+}
+
+// <webview> 里的 target=_blank / window.open：就地跳转，不弹新窗口
+app.on('web-contents-created', (_event, contents) => {
+  if (contents.getType() !== 'webview') return
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) void contents.loadURL(url)
+    return { action: 'deny' }
+  })
+  contents.on('will-navigate', (event, url) => {
+    if (!/^(https?|mailto):/i.test(url)) event.preventDefault()
+  })
+})
+
+// ---------------------------------------------------------------------------
 // 窗口
 // ---------------------------------------------------------------------------
 function createWindow(url: string) {
@@ -600,6 +650,18 @@ function createWindow(url: string) {
   })
   mainWindow.once('ready-to-show', () => mainWindow?.show())
   mainWindow.loadURL(url)
+  // 外链（投递链接等）在应用内浏览器打开，而不是默认的空白弹窗
+  mainWindow.webContents.setWindowOpenHandler(({ url: target }) => {
+    if (/^https?:\/\//i.test(target)) openInAppBrowser(target)
+    return { action: 'deny' }
+  })
+  mainWindow.webContents.on('will-navigate', (event, target) => {
+    if (target.startsWith(APP_ORIGIN)) return
+    if (/^https?:\/\//i.test(target)) {
+      event.preventDefault()
+      openInAppBrowser(target)
+    }
+  })
   mainWindow.on('closed', () => {
     mainWindow = null
   })
