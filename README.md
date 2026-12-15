@@ -248,9 +248,22 @@ pnpm dev:web     # 终端 3：启动 Web 开发服务器
 - **数据保存**　数据库与附件都在 `.dev-data/`（已被 git 忽略），删除即重置，请自行备份。
 - **桌面应用**　数据保存在系统用户目录：Windows 为 `%APPDATA%\strata-desktop\`（`db\` 数据库、`uploads\` 附件、`logs\` 日志，`db-credentials.json` 为本地数据库凭据）；macOS 为 `~/Library/Application Support/strata-desktop/`。安装目录零写入，升级或卸载不会删除这些数据；备份或迁移时整份复制该目录即可。
 
+### 本地检查
+
+提交前可在本地运行与 CI 相同的检查：
+
+```bash
+pnpm --filter ./web lint
+pnpm run typecheck
+pnpm --filter ./web test
+pnpm --filter ./web build
+```
+
+API 测试需要先启动 `pnpm dev:db` 并按 `.env.example` 配置 `DATABASE_URL`，然后运行 `pnpm --filter ./api test`；collector 测试用 `uv run --with-requirements collector/requirements.txt --with pytest python -m pytest collector/tests`。
+
 ### 构建桌面安装包
 
-在 Windows 上产出 NSIS 安装包（`desktop/release/Strata-Setup-<版本>.exe`），在 macOS 上产出 dmg（`desktop/release/Strata-<版本>-<架构>.dmg`）；安装包需要在对应系统或 CI 上构建（`desktop/electron-builder.yml` 已配好两个平台的目标）：
+在 Windows 上产出 NSIS 安装包（`desktop/release/Strata-Setup-<版本>.exe`），在 macOS 上产出 dmg（`desktop/release/Strata-<版本>-arm64.dmg`）；安装包需要在对应系统或 CI 上构建（`desktop/electron-builder.yml` 已配好两个平台的目标）：
 
 ```bash
 pnpm install
@@ -258,14 +271,21 @@ pnpm build:desktop    # 打包 web、api 单文件、Electron 主进程与采集
 pnpm dist:desktop     # electron-builder 产出安装包
 ```
 
-#### 通过 GitHub Actions 发布（自动构建）
+#### 自动化工作流（CI 与发布）
 
-仓库自带 `.github/workflows/desktop-release.yml`，**只在 GitHub Release 发布时触发**：先在 GitHub 上创建并发布 Release（tag 建议形如 `v0.5.0`），工作流会同时构建并上传两份安装包到该 Release：
+- **CI**（`.github/workflows/ci.yml`）：推送到 `main`（仅相关代码路径变化时）与所有 Pull Request 会运行 lint、TypeScript 类型检查（web / api / desktop）、web 测试、web 与 desktop bundle 构建，以及 API 测试（使用 PostgreSQL service）与 collector pytest。合并前应等 CI 全绿。
+- **发布**（`.github/workflows/desktop-release.yml`）：推送 `v*` tag 时触发，同时构建 Windows 与 macOS 安装包，并在最后创建（或更新）该 tag 的 **草稿 Release** 且自动生成变更说明。安装包版本号自动取自 tag（去掉前缀 `v`），无需手改版本号：
 
-- Windows x64：`Strata-Setup-<版本>.exe`（`windows-latest`）
-- macOS Apple Silicon：`Strata-<版本>-arm64.dmg`（`macos-latest`）
+  ```bash
+  git tag v0.5.0
+  git push fork v0.5.0
+  ```
 
-安装包版本号自动取自 Release tag（去掉前缀 `v`，无需手改版本号），构建完成后安装包直接出现在该 Release 的 Assets 中。
+  等 Actions 跑完后到 Releases 检查草稿里的安装包，确认无误后点击 Publish release 正式发布。也可在 Actions 页面选择该工作流手动运行（Branch/Tag 必须选对应的 `v*` tag）；如果该 tag 的 Release 已存在，重跑会把新产物覆盖上传。
+
+- 产物：
+  - Windows x64：`Strata-Setup-<版本>.exe`（`windows-latest`）
+  - macOS Apple Silicon：`Strata-<版本>-arm64.dmg`（`macos-15`，arm64）
 
 - 未配置签名密钥时：macOS 包做 ad-hoc 签名（未公证），首次打开会提示无法验证开发者，请到「系统设置 → 隐私与安全性」点「仍要打开」，或在终端执行 `xattr -dr com.apple.quarantine /Applications/Strata.app`；Windows 未签名时 SmartScreen 会提示「未知发布者」，选择「仍要运行」。
 - 想给 macOS 正式的 Developer ID 签名与公证：在仓库 Settings → Secrets and variables → Actions 添加 `MAC_CSC_LINK`（base64 的 `.p12` 证书）、`MAC_CSC_KEY_PASSWORD`，以及可选公证凭据 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`；工作流会自动改用证书签名并公证。

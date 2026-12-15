@@ -19,6 +19,7 @@
     "dev:web": "pnpm --filter ./web dev",
     "build": "pnpm --filter ./web build",
     "lint": "pnpm --filter ./web lint",
+    "typecheck": "pnpm --filter ./web exec tsc -b && pnpm --filter ./api exec tsc --noEmit && pnpm --filter ./desktop exec tsc --noEmit -p tsconfig.json",
     "preview": "pnpm --filter ./web preview",
     "seed": "pnpm --filter ./api seed",
     "test": "pnpm --filter ./api test",

@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'api/**'
+      - 'desktop/**'
+      - 'collector/**'
+      - 'db/**'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - '.github/workflows/ci.yml'
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Lint, typecheck, web tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: pnpm/action-setup@v6.1.1
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint
+        run: pnpm --filter ./web lint
+
+      - name: Typecheck
+        run: pnpm run typecheck
+
+      - name: Web tests
+        run: pnpm --filter ./web test
+
+      - name: Build web and desktop bundles
+        run: |
+          pnpm --filter ./web build
+          pnpm --filter ./desktop run build:api
+          pnpm --filter ./desktop run build:main
+
+  test-api:
+    name: API tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: strata
+          POSTGRES_PASSWORD: devpass
+          POSTGRES_DB: strata_m5_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U strata -d strata_m5_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://strata:devpass@127.0.0.1:5432/strata_m5_test
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: pnpm/action-setup@v6.1.1
+
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run API tests
+        run: pnpm --filter ./api test
+
+  test-collector:
+    name: Collector tests (Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      UV_PYTHON: '3.12'
+      NO_PROXY: ''
+      no_proxy: ''
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Install Python 3.12
+        run: uv python install 3.12
+
+      - name: Run collector tests
+        run: uv run --with-requirements collector/requirements.txt --with pytest python -m pytest collector/tests
