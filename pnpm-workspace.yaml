@@ -3,17 +3,18 @@ packages:
   - api
   - desktop
 
+# pnpm 11 用 allowBuilds 映射（旧的 onlyBuiltDependencies 已移除）。
 # 允许执行 postinstall 的依赖：
 # - @embedded-postgres/* 需要重建 PG 二进制目录内的符号链接（npm tarball 不支持 symlink）
 # - esbuild 安装平台二进制
-onlyBuiltDependencies:
-  - '@embedded-postgres/windows-x64'
-  - '@embedded-postgres/darwin-x64'
-  - '@embedded-postgres/darwin-arm64'
-  - '@embedded-postgres/linux-x64'
-  - '@embedded-postgres/linux-arm64'
-  - esbuild
-  # electron 系
-  - electron
-  - electron-winstaller
-  - '@electron/get'
+# - electron 下载对应平台的 Electron 运行时
+allowBuilds:
+  '@embedded-postgres/windows-x64': true
+  '@embedded-postgres/darwin-x64': true
+  '@embedded-postgres/darwin-arm64': true
+  '@embedded-postgres/linux-x64': true
+  '@embedded-postgres/linux-arm64': true
+  esbuild: true
+  electron: true
+  electron-winstaller: true
+  '@electron/get': true

@@ -31,6 +31,6 @@ mac:
     - dmg
   category: public.app-category.productivity
   artifactName: Strata-${version}-${arch}.${ext}
-# 本机/CI 打包时通过 npmmirror 下载 Electron 运行时
-electronDownload:
-  mirror: https://npmmirror.com/mirrors/electron/
+  # 未配置 Developer ID 证书时，CI 通过 CLI 传入 -c.mac.identity=- 做 ad-hoc 签名
+  # （需保留 electron-builder 默认 entitlement：disable-library-validation / allow-jit）。
+  # 配置 CSC_LINK（+ APPLE_ID/APPLE_APP_SPECIFIC_PASSWORD/APPLE_TEAM_ID）后会自动改用证书签名并公证。

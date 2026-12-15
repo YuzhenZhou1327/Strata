@@ -1,0 +1,114 @@
+name: Build desktop installers
+
+# 只在 GitHub Release 发布（published）时触发：
+# 先创建并发布一个 Release（tag 形如 v0.5.0），本工作流会自动构建并上传
+# Windows 安装包与 macOS（arm64 / x64）dmg 到该 Release。
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: desktop-release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: ${{ matrix.artifact }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: Strata-Windows
+            asset_glob: desktop/release/Strata-Setup-*.exe
+          - os: macos-latest
+            artifact: Strata-macOS-arm64
+            asset_glob: desktop/release/Strata-*-arm64.dmg
+          - os: macos-15-intel
+            artifact: Strata-macOS-x64
+            asset_glob: desktop/release/Strata-*-x64.dmg
+    env:
+      UV_PYTHON: '3.12'
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v10.4.2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Python 3.12 for collector build
+        run: uv python install 3.12
+
+      - name: Build web, api, main process and collector
+        run: pnpm run build:desktop
+
+      - name: Sync app version from release tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: node desktop/scripts/set-version.mjs
+
+      - name: Package Windows installer
+        if: runner.os == 'Windows'
+        shell: bash
+        run: pnpm --filter ./desktop exec electron-builder --publish never
+
+      - name: Package macOS dmg
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          # 可选：配置这些 Secrets 后会自动使用 Developer ID 签名并公证；
+          # 未配置 MAC_CSC_LINK 时回退为 ad-hoc 签名（避免 Gatekeeper 报「已损坏」）。
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          # GitHub 会给未配置的 secret 注入空字符串；electron-builder 会把空 CSC_LINK 当成已配置而失败，
+          # 所以在调用前把所有空值变量删掉。
+          for var in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
+            if [ -z "${!var:-}" ]; then
+              unset "$var"
+            fi
+          done
+          args=(--publish never)
+          if [ -z "${CSC_LINK:-}" ]; then
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+            args+=(-c.mac.identity=-)
+          fi
+          pnpm --filter ./desktop exec electron-builder "${args[@]}"
+
+      - name: Check installer was produced
+        shell: bash
+        run: ls -lh ${{ matrix.asset_glob }}
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.asset_glob }}
+          if-no-files-found: error
+
+      - name: Attach installer to the GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" ${{ matrix.asset_glob }} --clobber

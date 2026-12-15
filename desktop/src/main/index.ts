@@ -414,7 +414,9 @@ function startCollector(apiPort: number, collectorPort: number, proxyUrl: string
     }
   }
   if (isPackaged) {
-    const exe = path.join(process.resourcesPath, 'collector', 'strata-collector.exe')
+    // PyInstaller onedir 在 Windows 产出 strata-collector.exe，在 macOS/Linux 产出无扩展名的 strata-collector。
+    const binary = process.platform === 'win32' ? 'strata-collector.exe' : 'strata-collector'
+    const exe = path.join(process.resourcesPath, 'collector', binary)
     if (!existsSync(exe)) {
       log(`采集 sidecar 缺失：${exe}`)
       return

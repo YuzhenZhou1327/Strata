@@ -32,4 +32,5 @@ if (result.status !== 0) {
   console.error(`pyinstaller failed with exit ${result.status}`)
   process.exit(result.status ?? 1)
 }
-console.log('collector sidecar ready: build/collector-dist/strata-collector/strata-collector.exe')
+const binaryName = process.platform === 'win32' ? 'strata-collector.exe' : 'strata-collector'
+console.log(`collector sidecar ready: build/collector-dist/strata-collector/${binaryName}`)
