@@ -319,7 +319,8 @@ function findDataDirPostgresPids(): number[] {
         rmSync(scriptFile, { force: true })
       }
     } else {
-      const result = spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', timeout: 15_000 })
+      // -ww：macOS 的 ps 默认按终端宽度截断命令，数据目录参数在长路径末尾会被截掉。
+      const result = spawnSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', timeout: 15_000 })
       output = String(result.stdout ?? '')
     }
     const pids = new Set<number>()
