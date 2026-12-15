@@ -8,6 +8,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 const isPackaged = app.isPackaged
@@ -235,42 +236,135 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): 
   })
 }
 
+/** 统一把抛出的东西变成可读文本（embedded-postgres 进程早退时 reject() 不带参数）。 */
+function describeError(error: unknown): string {
+  if (error instanceof Error) return error.stack ?? error.message
+  if (error && typeof error === 'object') {
+    const message = (error as { message?: unknown }).message
+    if (message) return String(message)
+    try {
+      const json = JSON.stringify(error)
+      if (json && json !== '{}') return json
+    } catch {
+      // 继续走兜底
+    }
+  }
+  return typeof error === 'undefined' ? '未知错误（无错误详情）' : String(error)
+}
+
 function killProcessTree(pid: number) {
   try {
-    spawnSync('taskkill', ['/pid', String(pid), '/f', '/t'], { stdio: 'ignore' })
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(pid), '/f', '/t'], { stdio: 'ignore' })
+    else process.kill(pid, 'SIGKILL')
   } catch {
     // 尽力而为
   }
 }
 
+/** 等一组 pid 全部消失（最多 maxMs）。返回是否全部消失。 */
+function waitForPidsGone(pids: number[], maxMs: number): boolean {
+  const deadline = Date.now() + maxMs
+  for (const pid of pids) {
+    for (;;) {
+      let alive = true
+      try {
+        process.kill(pid, 0)
+      } catch {
+        alive = false
+      }
+      if (!alive) break
+      if (Date.now() >= deadline) return false
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 150)
+    }
+  }
+  return true
+}
+
 /**
- * 上一次异常退出可能留下孤儿 postmaster（占住数据目录锁，导致 pg_ctl start 挂起）。
- * postmaster.pid 记录了 pid：进程还活着就强制回收；已死则由 PG 自行清理陈旧锁。
+ * 找命令行里带本数据目录的 postgres 进程。
+ * 不依赖 postmaster.pid：新实例启动失败时 PG 会把上一个孤儿写的 pid 文件删掉，
+ * 光看 pid 文件就漏掉了真正占着共享内存的 postmaster（FATAL: pre-existing
+ * shared memory block is still in use）。
+ */
+function findDataDirPostgresPids(): number[] {
+  try {
+    let output = ''
+    if (process.platform === 'win32') {
+      // 脚本写临时文件再 -File 执行：避免 -Command 传参时内嵌引号被 Windows 剥掉。
+      const scriptFile = path.join(tmpdir(), `strata-pg-scan-${process.pid}.ps1`)
+      const script = [
+        '$d = $env:STRATA_PG_DATA_DIR',
+        "$f = $d.Replace('\\', '/')",
+        "Get-CimInstance Win32_Process -Filter 'Name=''postgres.exe''' | ForEach-Object {",
+        '  $line = [string]$_.CommandLine',
+        '  if ($line.Length -gt 0 -and ($line.IndexOf($d, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $line.IndexOf($f, [StringComparison]::OrdinalIgnoreCase) -ge 0)) {',
+        "    '{0} {1}' -f $_.ProcessId, $line",
+        '  }',
+        '}',
+      ].join('\r\n')
+      writeFileSync(scriptFile, script, 'utf8')
+      try {
+        const result = spawnSync(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile],
+          {
+            encoding: 'utf8',
+            windowsHide: true,
+            timeout: 15_000,
+            env: { ...process.env, STRATA_PG_DATA_DIR: dbDir },
+          },
+        )
+        output = String(result.stdout ?? '')
+      } finally {
+        rmSync(scriptFile, { force: true })
+      }
+    } else {
+      const result = spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', timeout: 15_000 })
+      output = String(result.stdout ?? '')
+    }
+    const pids = new Set<number>()
+    const normalized = dbDir.replace(/\\/g, '/').toLowerCase()
+    for (const line of output.split(/\r?\n/)) {
+      const match = /^\s*(\d+)\s*(.*)$/.exec(line)
+      if (!match) continue
+      const command = match[2]
+      if (command.toLowerCase().includes(dbDir.toLowerCase()) || command.toLowerCase().includes(normalized)) {
+        const pid = Number(match[1])
+        if (Number.isInteger(pid) && pid > 0) pids.add(pid)
+      }
+    }
+    pids.delete(process.pid)
+    return [...pids]
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 上一次异常退出可能留下孤儿 postmaster（占住数据目录锁/共享内存，新实例起不来）。
+ * 两路兜底：postmaster.pid（常规路径） + 按命令行扫数据目录（pid 文件被失败启动删掉时）。
  */
 function recoverOrphanPostgres() {
-  let pid = 0
+  const pids = new Set<number>(findDataDirPostgresPids())
   try {
-    pid = Number(readFileSync(path.join(dbDir, 'postmaster.pid'), 'utf8').split(/\r?\n/, 1)[0])
+    const pid = Number(readFileSync(path.join(dbDir, 'postmaster.pid'), 'utf8').split(/\r?\n/, 1)[0])
+    if (Number.isInteger(pid) && pid > 0) pids.add(pid)
   } catch {
-    return
+    // 没有 pid 文件
   }
-  if (!Number.isInteger(pid) || pid <= 0) return
-  try {
-    process.kill(pid, 0)
-  } catch {
-    return // pid 已不存在
-  }
-  log(`发现残留 postmaster 进程 pid=${pid}，正在回收`)
-  killProcessTree(pid)
-  for (let i = 0; i < 25; i++) {
+  const alive: number[] = []
+  for (const pid of pids) {
     try {
       process.kill(pid, 0)
+      alive.push(pid)
     } catch {
-      return
+      // 已退出
     }
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
   }
-  log(`残留 postmaster pid=${pid} 回收超时，继续启动流程`)
+  if (alive.length === 0) return
+  log(`发现残留 postgres 进程 pid=${alive.join(',')}（数据目录 ${dbDir}），正在回收`)
+  for (const pid of alive) killProcessTree(pid)
+  if (!waitForPidsGone(alive, 5000)) log('残留 postgres 回收超时，继续启动流程')
 }
 
 // ---------------------------------------------------------------------------
@@ -405,15 +499,35 @@ async function startBackend(): Promise<string> {
   const dbPassword = credentials.password
 
   log(`启动内嵌 PostgreSQL：127.0.0.1:${pgPort}（数据目录 ${dbDir}）`)
-  pg = await startLocalPg({
-    dataDir: dbDir,
-    port: pgPort,
-    user: credentials.user,
-    password: dbPassword,
-    databases: ['strata'],
-    onLog: (message: unknown) => log(`pg: ${String(message)}`),
-    onError: (message: unknown) => log(`pg 错误: ${String(message)}`),
-  })
+  let lastPgLog = ''
+  const startPg = () =>
+    startLocalPg({
+      dataDir: dbDir,
+      port: pgPort,
+      user: credentials.user,
+      password: dbPassword,
+      databases: ['strata'],
+      onLog: (message: unknown) => {
+        const text = String(message).trim()
+        if (text) lastPgLog = text.split(/\r?\n/).filter((line) => line.trim()).slice(-2).join(' | ')
+        log(`pg: ${String(message)}`)
+      },
+      onError: (message: unknown) => log(`pg 错误: ${String(message)}`),
+    })
+  try {
+    pg = await startPg()
+  } catch (firstError) {
+    // embedded-postgres 进程早退时 reject() 不带参数，错误信息全靠 PG 日志；
+    // 先回收任何还占着数据目录的残留 postgres（可能没留下 postmaster.pid）再重试一次。
+    log(`内嵌 PostgreSQL 启动失败（${describeError(firstError)}；pg 日志：${lastPgLog || '无'}），回收残留后重试`)
+    recoverOrphanPostgres()
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    try {
+      pg = await startPg()
+    } catch (secondError) {
+      throw new Error(`内嵌 PostgreSQL 启动失败：${lastPgLog || describeError(secondError)}`)
+    }
+  }
 
   const apiBundle = path.join(import.meta.dirname, 'api.mjs')
   const webDist = isPackaged
@@ -535,12 +649,7 @@ async function teardown(): Promise<void> {
     if (pg) await withTimeout(pg.stop(), 10_000, '等待 pg 停止')
   } catch (error) {
     log(`pg 正常停止失败（${String(error)}），回退强制回收`)
-    try {
-      const pid = Number(readFileSync(path.join(dbDir, 'postmaster.pid'), 'utf8').split(/\r?\n/, 1)[0])
-      if (Number.isInteger(pid) && pid > 0) killProcessTree(pid)
-    } catch {
-      // 无 pid 文件则无残留
-    }
+    recoverOrphanPostgres()
   }
   pg = null
 }
@@ -551,10 +660,11 @@ app.whenReady().then(async () => {
     await backendStartup
     createWindow(`${APP_ORIGIN}/`)
   } catch (error) {
-    log(`启动失败：${error instanceof Error ? error.stack : String(error)}`)
+    const detail = describeError(error)
+    log(`启动失败：${detail}`)
     dialog.showErrorBox(
       'Strata 启动失败',
-      `本地服务启动失败，请重试或反馈日志：\n${logFile}\n\n${error instanceof Error ? error.message : String(error)}`,
+      `本地服务启动失败，请重试或反馈日志：\n${logFile}\n\n${detail}`,
     )
     app.quit()
   }
