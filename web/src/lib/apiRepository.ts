@@ -39,6 +39,7 @@ export const apiRepository: Repository = {
     return req<JobWithStatus[]>(`/jobs${qs ? `?${qs}` : ''}`)
   },
   getJob: (id: string) => req<JobWithStatus | null>(`/jobs/${id}`),
+  countHiddenJobs: async () => (await req<{ hidden: number }>('/jobs/hidden-count')).hidden,
   addFeedback: async (jobId: string, action: FeedbackAction, reason: string | null, comment?: string) => {
     await reqJson(`/jobs/${jobId}/feedback`, 'POST', { action, reason, comment })
   },

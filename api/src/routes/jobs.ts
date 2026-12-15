@@ -101,6 +101,24 @@ export const jobsRoute = new Hono()
     return c.json(result)
   })
 
+  // 列表只展示与当前偏好相符的岗位；被偏好过滤掉的老岗位既不显示也不提示，
+  // 用户会以为「采到的岗位丢了」。这里单独给出被隐藏的数量。
+  .get('/hidden-count', async (c) => {
+    const allJobs = await db.select().from(jobs)
+    const [prefRow] = await db.select().from(preferences).limit(1)
+    const prefs: Prefs = {
+      industries: prefRow?.industries ?? [],
+      roles: prefRow?.roles ?? [],
+      locations: prefRow?.locations ?? [],
+      salaryMin: prefRow?.salaryMin ?? null,
+      keywordsInclude: prefRow?.keywordsInclude ?? [],
+      keywordsExclude: prefRow?.keywordsExclude ?? [],
+      experienceMin: prefRow?.experienceMin ?? null,
+      backgroundText: prefRow?.backgroundText ?? null,
+    }
+    const hidden = allJobs.filter((job) => !job.archivedAt && !isJobEligible(job, prefs)).length
+    return c.json({ hidden })
+  })
   // getJob(id)：M4 起同样附可解释打分（深链定位卡依赖）
   .get('/:id', async (c) => {
     const id = c.req.param('id')

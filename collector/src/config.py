@@ -34,6 +34,9 @@ def validate_config(config: object) -> dict:
     cities = liepin.get("cities", ["020"])
     if not isinstance(cities, list) or not all(isinstance(city, str) for city in cities):
         raise ConfigError("liepin.cities 必须是城市码数组")
+    if not cities:
+        # 空城市列表会让整轮采集静默地一次都不搜索（报告全是 0），必须当配置错误报出来
+        raise ConfigError("liepin.cities 至少需要 1 个城市码")
     liepin["cities"] = cities
     for key, default in (("page_size", 40), ("max_pages_per_keyword", 3)):
         value = liepin.get(key, default)

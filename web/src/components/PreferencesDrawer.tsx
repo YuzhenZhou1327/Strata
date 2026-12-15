@@ -16,7 +16,7 @@ function parseList(value: string) {
   return value.split(/[,，]/).map((item) => item.trim()).filter(Boolean)
 }
 
-function ChipInput({ label, values, onChange, placeholder, presets }: { label: string; values: string[]; onChange: (values: string[]) => void; placeholder: string; presets?: string[] }) {
+function ChipInput({ label, values, onChange, placeholder, presets, hint }: { label: string; values: string[]; onChange: (values: string[]) => void; placeholder: string; presets?: string[]; hint?: string }) {
   const [input, setInput] = useState('')
   const add = (value: string) => {
     const next = value.trim()
@@ -31,7 +31,7 @@ function ChipInput({ label, values, onChange, placeholder, presets }: { label: s
         {values.map((value) => <span key={value} className="inline-flex items-center gap-1 rounded-md bg-accent px-2 py-1 text-xs text-accent-foreground">{value}<button type="button" aria-label={`删除 ${value}`} onClick={() => onChange(values.filter((item) => item !== value))}><X className="size-3" /></button></span>)}
         <Input className="h-7 min-w-28 flex-1 border-0 p-0 shadow-none focus-visible:ring-0" value={input} placeholder={placeholder} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add(input) } }} />
       </div>
-      <p className="text-xs text-muted-foreground">回车添加，点击 ✕ 删除；最多 20 个。</p>
+      <p className="text-xs text-muted-foreground">回车添加，点击 ✕ 删除；最多 20 个。{hint ? ` ${hint}` : ''}</p>
       {presets && <div className="flex flex-wrap gap-1">{presets.filter((item) => !values.includes(item)).map((item) => <Button key={item} type="button" size="sm" variant="outline" onClick={() => add(item)}><Plus />{item}</Button>)}</div>}
     </div>
   )
@@ -108,11 +108,11 @@ export function PreferencesDrawer({ open, onOpenChange }: { open: boolean; onOpe
           ) : !form ? <p className="p-4 text-sm text-muted-foreground">加载中…</p> : (
             <div className="flex-1 space-y-5 overflow-y-auto p-4">
               <section className="space-y-2"><div className="flex items-center justify-between"><Label>个人背景</Label><span className="text-xs text-muted-foreground">{form.backgroundText?.trim().length ?? 0} / 建议 300–500 字</span></div><Textarea className="min-h-36" value={form.backgroundText ?? ''} onChange={(event) => update({ backgroundText: event.target.value })} placeholder="教育背景、核心经历与量化成果、求职方向与偏好。" /></section>
-              <ChipInput label="目标城市" values={form.locations} onChange={(locations) => update({ locations })} placeholder="＋添加城市" presets={CITIES} />
-              <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label>薪资底线（元/月）</Label><Input type="number" min={0} value={form.salaryMin ?? ''} onChange={(event) => update({ salaryMin: event.target.value === '' ? null : Number(event.target.value) })} /></div><div className="space-y-2"><Label>经验要求上限（年）</Label><Input type="number" min={0} value={form.experienceMin ?? ''} onChange={(event) => update({ experienceMin: event.target.value === '' ? null : Number(event.target.value) })} /></div></div>
-              <ChipInput label="包含关键词" values={form.keywordsInclude} onChange={(keywordsInclude) => update({ keywordsInclude })} placeholder="回车添加" />
-              <ChipInput label="排除关键词" values={form.keywordsExclude} onChange={(keywordsExclude) => update({ keywordsExclude })} placeholder="回车添加" />
-              <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label>目标行业</Label><Input value={industries} onChange={(event) => { setIndustries(event.target.value); setSaved(false) }} placeholder="逗号分隔" /></div><div className="space-y-2"><Label>目标职能</Label><Input value={roles} onChange={(event) => { setRoles(event.target.value); setSaved(false) }} placeholder="逗号分隔" /></div></div>
+              <ChipInput label="目标城市" values={form.locations} onChange={(locations) => update({ locations })} placeholder="＋添加城市" presets={CITIES} hint="这些城市直接决定采集搜索范围（自动换成猎聘城市码）；「远程」只参与地点筛选，不作为搜索城市；未收录的城市请在 设置 → 采集配置 里补城市码。" />
+              <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label>薪资底线（元/月）</Label><Input type="number" min={0} value={form.salaryMin ?? ''} onChange={(event) => update({ salaryMin: event.target.value === '' ? null : Number(event.target.value) })} /><p className="text-xs text-muted-foreground">薪资上限低于该值的岗位会被过滤。</p></div><div className="space-y-2"><Label>经验要求上限（年）</Label><Input type="number" min={0} value={form.experienceMin ?? ''} onChange={(event) => update({ experienceMin: event.target.value === '' ? null : Number(event.target.value) })} /><p className="text-xs text-muted-foreground">岗位要求的最高年限超过该值会被过滤（填 3 会滤掉「3-5年」）。</p></div></div>
+              <ChipInput label="包含关键词" values={form.keywordsInclude} onChange={(keywordsInclude) => update({ keywordsInclude })} placeholder="回车添加" hint="既作为采集搜索词，也要求岗位标题命中。" />
+              <ChipInput label="排除关键词" values={form.keywordsExclude} onChange={(keywordsExclude) => update({ keywordsExclude })} placeholder="回车添加" hint="标题或 JD 命中即丢弃。" />
+              <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label>目标行业</Label><Input value={industries} onChange={(event) => { setIndustries(event.target.value); setSaved(false) }} placeholder="逗号分隔" /></div><div className="space-y-2"><Label>目标职能</Label><Input value={roles} onChange={(event) => { setRoles(event.target.value); setSaved(false) }} placeholder="逗号分隔" /><p className="text-xs text-muted-foreground">决定采集搜索词，并要求岗位标题命中。</p></div></div>
               <SourceGuide />
               <section className="rounded-lg border bg-muted/40 p-3"><h3 className="text-sm font-medium">推荐规则权重</h3><p className="mt-2 text-xs text-muted-foreground">LLM 主导匹配分 · 规则分降级 · 反馈调整</p><p className="mt-2 text-xs leading-relaxed text-muted-foreground">权重由『学习建议』根据你的反馈数据提案调整，确认后生效</p><Button className="mt-3" size="sm" variant="outline" disabled>学习建议 · 规划中</Button></section>
               {error && <p role="alert" className="text-xs text-destructive">{error}</p>}

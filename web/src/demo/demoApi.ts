@@ -350,6 +350,7 @@ async function handle(request: Request): Promise<Response> {
     }).map(({ job }) => job)
     return json(jobs)
   }
+  if (path === '/jobs/hidden-count' && method === 'GET') return json({ hidden: 0 })
   let match = path.match(/^\/jobs\/([^/]+)$/)
   if (match && method === 'GET') return json(state.jobs.find((job) => job.id === match![1]) ?? null)
   match = path.match(/^\/jobs\/([^/]+)\/feedback$/)

@@ -40,19 +40,21 @@ def ingest_jobs(jobs: list[dict]) -> dict:
     return total
 
 
-def fetch_preferences() -> dict:
-    """读偏好；api 端异常时退回空偏好（采集照常跑，只是不做偏好筛选）。
+def fetch_preferences() -> dict | None:
+    """读偏好；api 端异常时返回 None（采集照常跑，只是不做偏好筛选，且报告里会有标记）。
 
     桌面首启/后端刚重启时 preferences 可能还不可用，历史实现在这里抛异常会让整轮
     采集直接失败并只显示「采集执行失败」，用户完全无从判断。
+    返回 None 而不是 {}：空字典和「用户没填任何偏好」长得一样，会让一次读失败的采集
+    静默绕过全部偏好筛选，所以要能区分。
     """
     try:
         resp = httpx.get(f"{API_BASE}/api/preferences", timeout=15)
         resp.raise_for_status()
         return resp.json()
     except (httpx.HTTPError, ValueError) as error:
-        log.warning("读取偏好失败，按空偏好继续采集：%s", error)
-        return {}
+        log.warning("读取偏好失败，按空偏好继续采集（报告会标记 preferencesAvailable=false）：%s", error)
+        return None
 
 
 def fetch_existing_job_urls() -> set[str]:

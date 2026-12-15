@@ -64,3 +64,34 @@ test('ingest 数据库错误只返回脱敏错误码，不泄露 SQL 或岗位 U
   assert.ok(!text.includes('example.com'))
   assert.ok(!text.includes('insert'))
 })
+
+test('被当前偏好隐藏的岗位有单独计数，不会无声消失', async () => {
+  await db.delete(schema.preferences)
+  // upsert：测试文件并行跑时可能与其他用例抢同一张表
+  await db
+    .insert(schema.preferences)
+    .values({
+      id: '00000000-0000-4000-8000-000000000001',
+      industries: [],
+      roles: ['产品经理'],
+      locations: ['上海'],
+      keywordsInclude: [],
+      keywordsExclude: [],
+    })
+    .onConflictDoUpdate({
+      target: schema.preferences.id,
+      set: { industries: [], roles: ['产品经理'], locations: ['上海'], keywordsInclude: [], keywordsExclude: [] },
+    })
+  const payload = {
+    jobs: [
+      { title: 'AI 产品经理', company: '虚构公司', location: '上海', source: 'fake', sourceUrl: 'https://example.com/ok', description: '虚构 JD', postedAt: '2026-12-08' },
+      { title: '算法工程师', company: '虚构公司', location: '北京', source: 'fake', sourceUrl: 'https://example.com/hidden', description: '虚构 JD', postedAt: '2026-12-08' },
+    ],
+  }
+  await app().request('/api/jobs/ingest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+  const list = await (await app().request('/api/jobs')).json()
+  assert.deepEqual(list.map((job: { title: string }) => job.title), ['AI 产品经理'])
+  const count = await (await app().request('/api/jobs/hidden-count')).json()
+  assert.equal(count.hidden, 1)
+  await db.delete(schema.preferences)
+})

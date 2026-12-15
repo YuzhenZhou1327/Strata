@@ -5,6 +5,7 @@ import sys
 
 import httpx
 
+from .cities import cities_from_locations, city_name
 from .config import load_config, validate_config
 from .ingest import fetch_existing_job_urls, fetch_preferences, ingest_jobs
 from .match import match, normalize_prefs, screen
@@ -14,6 +15,30 @@ from .sources.liepin import fetch_detail, search_keyword
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 log = logging.getLogger("main")
+
+# 偏好里既没填「目标职能」也没填「包含关键词」时才用的内置默认搜索词。
+# 它必须写进采集报告并让界面提示，否则用户会以为系统在按自己的配置搜。
+DEFAULT_KEYWORD = "产品经理"
+
+
+def build_search_keywords(prefs: dict) -> tuple[list[str], bool]:
+    """搜索词 = 目标职能 + 包含关键词（去重保序）；两者皆空才退回内置默认词。
+
+    历史实现只看 roles 且 roles 为空时静默用「产品经理」搜索——用户在「包含关键词」
+    里填了「海外财务」，实际搜的却是产品经理，随后 40 条候选被「职能方向不匹配」全部丢掉，
+    界面只显示「没有新增岗位」。包含关键词既是标题匹配条件，也必须参与搜索。
+    """
+    keywords: list[str] = []
+    seen: set[str] = set()
+    for raw in [*prefs["roles"], *prefs["keywords_include"]]:
+        word = str(raw or "").strip()
+        if not word or word.lower() in seen:
+            continue
+        seen.add(word.lower())
+        keywords.append(word)
+    if keywords:
+        return keywords, False
+    return [DEFAULT_KEYWORD], True
 
 
 def to_ingest_payload(job: dict) -> dict:
@@ -45,8 +70,24 @@ def run_collection(config: dict | None = None) -> dict:
         report["status"] = "all_disabled"
         return report
 
-    prefs = normalize_prefs(fetch_preferences())
-    keywords = prefs["roles"] or ["产品经理"]
+    prefs_raw = fetch_preferences()
+    preferences_available = prefs_raw is not None
+    prefs = normalize_prefs(prefs_raw or {})
+    keywords, keyword_fallback = build_search_keywords(prefs)
+    # 搜索城市以偏好里的「目标城市」为准；偏好里没有可搜索的城市时才用采集配置兜底。
+    pref_cities, unmapped_locations = cities_from_locations(prefs["locations"])
+    if pref_cities:
+        search_cities, city_source = pref_cities, "preferences"
+    else:
+        search_cities, city_source = list(liepin_cfg["cities"]), "config"
+    log.info(
+        "本轮搜索：关键词=%s（%s），城市=%s（%s）%s",
+        keywords,
+        "含内置默认词" if keyword_fallback else "来自偏好",
+        search_cities,
+        "来自偏好目标城市" if city_source == "preferences" else "来自采集配置兜底",
+        f"；偏好城市未收录：{unmapped_locations}" if unmapped_locations else "",
+    )
     search_limiter = RateLimiter(cfg["rate_limit"]["search_interval_sec"])
     detail_limiter = RateLimiter(cfg["rate_limit"]["detail_interval_sec"])
     budget = DetailBudget(cfg["rate_limit"]["detail_cap_per_run"])
@@ -60,7 +101,7 @@ def run_collection(config: dict | None = None) -> dict:
 
     with httpx.Client(timeout=30) as client:
         for keyword in keywords:
-            for city in liepin_cfg["cities"]:
+            for city in search_cities:
                 attempts += 1
                 try:
                     jobs = search_keyword(client, keyword, city, liepin_cfg["page_size"], liepin_cfg["max_pages_per_keyword"], search_limiter)
@@ -79,8 +120,12 @@ def run_collection(config: dict | None = None) -> dict:
                     candidates[job["source_url"]] = job
 
     known_urls = fetch_existing_job_urls() if candidates else set()
+    already_known = 0
     for url in list(candidates):
         if url in known_urls:
+            # 已采集过（且已有 JD）的岗位不再抓详情；以前这类岗位被静默删掉，
+            # 报告里 inserted/skipped 都是 0，和「根本没搜到」长得一模一样。
+            already_known += 1
             del candidates[url]
 
     detail_failures = 0
@@ -117,6 +162,15 @@ def run_collection(config: dict | None = None) -> dict:
         status="completed_with_errors" if source["status"] in {"partial", "failed"} else "completed",
         inserted=ingest_result["inserted"], skipped=ingest_result["skipped"], updated=ingest_result["updated"],
         filtered=sum(filtered.values()), filterReasons=filtered, detailUsed=budget.used, rateLimited=rate_limited,
+        searched=searched, alreadyKnown=already_known, preferencesAvailable=preferences_available,
+        search={
+            "keywords": keywords,
+            "keywordFallback": keyword_fallback,
+            "cities": search_cities,
+            "cityNames": [city_name(code) for code in search_cities],
+            "citySource": city_source,
+            "unmappedLocations": unmapped_locations,
+        },
     )
     log.info("采集完成：%s", report)
     return report

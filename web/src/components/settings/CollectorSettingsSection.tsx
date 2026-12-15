@@ -199,7 +199,7 @@ export function CollectorSettingsSection() {
 
       <div className="mt-3 space-y-3">
         <div className="space-y-2">
-          <Label>目标城市</Label>
+          <Label>备用搜索城市</Label>
           <div className="flex flex-wrap gap-1.5">
             {CITY_OPTIONS.map((option) => {
               const selected = parseCities(draft.cities).includes(option.code)
@@ -230,7 +230,7 @@ export function CollectorSettingsSection() {
               onChange={(event) => update({ cities: event.target.value })}
             />
             <p className="text-xs text-muted-foreground">
-              点城市名即可选中；上面的输入框是最终生效的城市码列表，可直接编辑。至少 1 个。
+              采集时优先搜「推荐设置 → 目标城市」里能识别的城市；只有偏好里没有可搜索的城市（例如只选了「远程」）时才用这里的备用城市。想搜「推荐设置」收录不了的城市（如西安），在这里填它的猎聘城市码即可。
             </p>
           </div>
         </div>

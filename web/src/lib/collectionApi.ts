@@ -11,6 +11,17 @@ export type CollectionSource = {
   error?: string | null
 }
 
+export type CollectionSearch = {
+  keywords: string[]
+  /** 没填目标职能/包含关键词时用了内置默认词 */
+  keywordFallback?: boolean
+  cities: string[]
+  cityNames?: string[]
+  citySource?: 'preferences' | 'config'
+  /** 偏好里填了但未收录城市码、因此没参与搜索的城市名 */
+  unmappedLocations?: string[]
+}
+
 export type CollectionRun = {
   id: string
   status: 'running' | 'completed' | 'completed_with_errors' | 'all_disabled' | 'config_error' | 'failed'
@@ -19,6 +30,14 @@ export type CollectionRun = {
   skipped?: number
   updated?: number
   filtered?: number
+  filterReasons?: Record<string, number>
+  /** 搜索命中的候选数（去重前） */
+  searched?: number
+  /** 已采集过（有 JD）而跳过详情抓取的岗位数 */
+  alreadyKnown?: number
+  /** 偏好读取是否成功；false 表示本轮未做偏好筛选 */
+  preferencesAvailable?: boolean
+  search?: CollectionSearch
   sources: CollectionSource[]
   scoring?: { status: 'pending' | 'started' | 'busy' | 'failed' | 'skipped'; error?: string }
   error?: string | null

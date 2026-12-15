@@ -15,6 +15,8 @@ import type {
 export interface Repository {
   /** 按派生状态筛选岗位；sort=score 匹配分降序（默认，30 天无反馈沉底），sort=time 采集时间倒序 */
   listJobs(status?: JobStatus, sort?: 'score' | 'time'): Promise<JobWithStatus[]>
+  /** 已入库但被当前偏好（职能/城市）隐藏的岗位数 */
+  countHiddenJobs(): Promise<number>
   getJob(id: string): Promise<JobWithStatus | null>
   /** 追加一条反馈事件（不改写历史；不合适必传 reason 六选一，感兴趣可选三选） */
   addFeedback(

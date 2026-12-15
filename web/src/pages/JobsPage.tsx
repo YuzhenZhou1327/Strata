@@ -31,6 +31,7 @@ export default function JobsPage() {
   const [tab, setTab] = useState<JobsTab>('recommended')
   const [sort, setSort] = useState<'score' | 'time'>('score')
   const [jobs, setJobs] = useState<JobWithStatus[]>([])
+  const [hiddenJobs, setHiddenJobs] = useState(0)
   const [loaded, setLoaded] = useState(false)
   const [query, setQuery] = useState('')
   const [city, setCity] = useState('all')
@@ -62,12 +63,16 @@ export default function JobsPage() {
 
   const reload = useCallback(async () => {
     const requestId = ++requestSequence.current
-    const list = await repo.listJobs(undefined, sort)
+    const [list, hidden] = await Promise.all([
+      repo.listJobs(undefined, sort),
+      repo.countHiddenJobs().catch(() => 0),
+    ])
     if (requestId !== requestSequence.current) return
     const preserveOrder = preserveOrderRef.current
     preserveOrderRef.current = false
     const byId = new Map(list.map((job) => [job.id, job]))
     setJobs((current) => preserveOrder && current.length ? current.map((job) => byId.get(job.id) ?? job) : groupAllJobs(list, sort))
+    setHiddenJobs(hidden)
     setLoaded(true)
   }, [repo, sort])
 
@@ -126,6 +131,12 @@ export default function JobsPage() {
           </div>
         </CollectionControl>
       </div>
+      {hiddenJobs > 0 && (
+        <p className="flex flex-wrap items-center gap-1 text-xs text-amber-700" role="status">
+          另有 {hiddenJobs} 个已采集岗位与当前偏好（目标城市 / 目标职能 / 包含关键词）不符，已按偏好隐藏。
+          <button type="button" className="underline underline-offset-2" onClick={() => setDrawerOpen(true)}>调整推荐设置</button>
+        </p>
+      )}
       {tab === 'interested' && <ReportCard refreshKey={jobs.map((job) => `${job.id}:${job.status}:${job.collectedAt}`).join('|')} basisSignal={basisSignal} onOpenReport={(id) => { returnScroll.current = window.scrollY; setReportId(id) }} />}
       {!desktop && focusId && selectedJob && <div className="rounded-lg border-2 border-primary/40 bg-card"><div className="px-4 pt-2 text-xs text-muted-foreground">已定位到此岗位</div><JobRow job={selectedJob} onFeedback={handleFeedback} defaultExpanded initialAction={focusAction} /></div>}
       <div className={desktop ? 'grid grid-cols-[minmax(0,1fr)_min(50%,380px)] items-start gap-4' : ''}>
