@@ -2,7 +2,7 @@ name: Build desktop installers
 
 # 只在 GitHub Release 发布（published）时触发：
 # 先创建并发布一个 Release（tag 形如 v0.5.0），本工作流会自动构建并上传
-# Windows 安装包与 macOS（arm64 / x64）dmg 到该 Release。
+# Windows 安装包与 macOS Apple Silicon（arm64）dmg 到该 Release。
 on:
   release:
     types: [published]
@@ -28,9 +28,6 @@ jobs:
           - os: macos-latest
             artifact: Strata-macOS-arm64
             asset_glob: desktop/release/Strata-*-arm64.dmg
-          - os: macos-15-intel
-            artifact: Strata-macOS-x64
-            asset_glob: desktop/release/Strata-*-x64.dmg
     env:
       UV_PYTHON: '3.12'
     steps:
