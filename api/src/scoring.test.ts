@@ -183,6 +183,21 @@ test('最新反馈从感兴趣改为不合适后，岗位排序随之反转', ()
 })
 
 
+test('经验维度按我的工作经验年限与岗位最低要求比较', () => {
+  const job = makeJob('experience', 'AI Agent 产品经理', null)
+  const prefs = { ...PREFS, experienceMin: 3 }
+  job.description = '任职要求：3-5年工作经验'
+  assert.equal(buildScore(job, prefs, undefined, NOW).ruleDims.experience, 20)
+  job.description = '任职要求：5年以上工作经验'
+  assert.equal(buildScore(job, prefs, undefined, NOW).ruleDims.experience, 13)
+  job.description = '任职要求：8年以上工作经验'
+  assert.equal(buildScore(job, prefs, undefined, NOW).ruleDims.experience, 7)
+  job.description = '任职要求：经验不限'
+  assert.equal(buildScore(job, prefs, undefined, NOW).ruleDims.experience, 10)
+  job.description = '任职要求：5年以上工作经验'
+  assert.equal(buildScore(job, { ...PREFS, experienceMin: 0 }, undefined, NOW).ruleDims.experience, 7)
+})
+
 test('面试练习保持感兴趣但不触发相似岗位加权，其他感兴趣原因维持 +10', () => {
   const practice = feedbackAdjustments(
     JOBS,

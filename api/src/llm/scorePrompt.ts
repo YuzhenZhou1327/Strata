@@ -1,7 +1,7 @@
 // M4 施工项 3：LLM 评分 prompt（版本化入 git；升级 PROMPT_VERSION 触发全量重评）
 // 锚定评分标准 + 校准示例压抖动；temperature 0 + 结构化 JSON 输出
 
-export const PROMPT_VERSION = 'v1.3' // v1.3：目标行业参与 LLM 匹配（规则分降级不新增行业权重）
+export const PROMPT_VERSION = 'v1.4' // v1.4：经验字段改为「我的工作经验年限」
 
 export function systemPrompt(): string {
   return `你是求职匹配评分助手。根据候选人的个人背景与求职偏好，评估岗位与候选人的匹配度，输出 0–100 分。
@@ -67,7 +67,7 @@ ${prefs.backgroundText || '（未填写）'}
 关键词（拒）：${prefs.keywordsExclude.join('、') || '无'}
 目标城市：${prefs.locations.join('、') || '不限'}
 期望月薪下限：${prefs.salaryMin ? prefs.salaryMin / 1000 + 'k' : '未设置'}
-经验年限上限：${prefs.experienceMin ?? '不限'}
+工作经验年限：${prefs.experienceMin !== null ? `${prefs.experienceMin} 年` : '未填写'}
 
 【岗位】
 标题：${job.title}

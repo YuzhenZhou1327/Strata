@@ -78,7 +78,7 @@ export const preferences = pgTable('preferences', {
   salaryMin: integer('salary_min'),
   keywordsInclude: text('keywords_include').array(),
   keywordsExclude: text('keywords_exclude').array(),
-  /** M3：可接受的岗位经验要求上限（年）；NULL = 不限 */
+  /** M3：我的工作经验年限（年）；NULL = 未填写 */
   experienceMin: integer('experience_min'),
   /** M4：个人背景自述（300–500 字），注入 LLM 评分；保存触发近 60 天岗位重评 */
   backgroundText: text('background_text'),

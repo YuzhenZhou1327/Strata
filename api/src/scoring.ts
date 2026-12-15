@@ -10,6 +10,7 @@ export interface Prefs {
   salaryMin: number | null
   keywordsInclude: string[]
   keywordsExclude: string[]
+  /** 我的工作经验年限（年）；null = 未填写 */
   experienceMin: number | null
   backgroundText: string | null
 }
@@ -104,11 +105,11 @@ function hitAny(text: string, keywords: string[]): string[] {
   return keywords.filter((k) => k && low.includes(k.toLowerCase()))
 }
 
-/** JD 文本提取经验上限（与 collector match.py extract_max_years 同规则） */
-function extractMaxYears(text: string): number | null {
+/** JD 文本提取岗位经验要求下限（与 collector match.py extract_min_years 同规则） */
+function extractMinYears(text: string): number | null {
   let best: number | null = null
   for (const m of text.matchAll(/(\d+)\s*(?:-|~|—|–|到|至)\s*(\d+)\s*年/g)) {
-    const v = parseInt(m[2], 10)
+    const v = parseInt(m[1], 10)
     best = best === null ? v : Math.max(best, v)
   }
   for (const m of text.matchAll(/(\d+)\s*年以上/g)) {
@@ -159,10 +160,10 @@ export function ruleScore(
   const age = daysSince(job.postedAt, now)
   if (age !== null && age <= 7) facts.push('7 天内')
 
-  // 经验 20：上限≤experience_min=20；接近（+2 内）=13；提取不到=10（中性）；远超=7
+  // 经验 20：岗位最低要求≤我的经验年限=20；高出 2 年内=13；提取不到=10（中性）；高出更多=7
   let experience = 10
-  const years = extractMaxYears(jd)
-  if (prefs.experienceMin && years !== null) {
+  const years = extractMinYears(jd)
+  if (prefs.experienceMin !== null && years !== null) {
     if (years <= prefs.experienceMin) experience = 20
     else if (years <= prefs.experienceMin + 2) experience = 13
     else experience = 7

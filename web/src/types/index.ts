@@ -82,7 +82,7 @@ export interface Preferences {
   salaryMin: number | null
   keywordsInclude: string[]
   keywordsExclude: string[]
-  /** 可接受的岗位经验要求上限（年）；null = 不限 */
+  /** 我的工作经验年限（年）；null = 未填写 */
   experienceMin: number | null
   /** M4：个人背景自述（300–500 字），注入 LLM 评分 */
   backgroundText: string | null

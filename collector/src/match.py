@@ -118,25 +118,27 @@ def match(job: dict, prefs: dict, jd_text: str) -> tuple[bool, str]:
     if salary_min_pref and salary_max and salary_max < salary_min_pref:
         return False, "薪资上限低于偏好下限"
 
-    # 3. 职级/年限：提取不到则放行（不误杀）
+    # 3. 经验年限：取岗位的最低经验要求，与「我的工作经验年限」比较；提取不到则放行（不误杀）
     # 结构化字段两种键名都读（require_work_years / _require_work_years），JD 文本兜底
-    exp_min_pref = prefs.get("experience_min")
-    if exp_min_pref:
+    exp_years = prefs.get("experience_min")
+    if exp_years is not None:
         years_text = job.get("require_work_years") or job.get("_require_work_years") or ""
-        years = extract_max_years(years_text) or extract_max_years(jd_text)
-        if years is not None and years > exp_min_pref:
-            return False, f"经验要求 {years} 年超过上限 {exp_min_pref}"
+        years = extract_min_years(years_text)
+        if years is None:
+            years = extract_min_years(jd_text)
+        if years is not None and years > exp_years:
+            return False, f"经验要求至少 {years} 年，高于你的 {exp_years} 年"
 
     return True, ""
 
 
-def extract_max_years(text: str) -> int | None:
-    """从文本提取经验要求上限：「3-5年」→5、「5年以上」→5；取所有命中中的最大值。"""
+def extract_min_years(text: str) -> int | None:
+    """从文本提取岗位经验要求下限：「3-5年」→3、「5年以上」→5；多个命中取最大值（最保守的入门要求）。"""
     if not text:
         return None
     best: int | None = None
     for m in re.finditer(r"(\d+)\s*(?:-|~|—|–|到|至)\s*(\d+)\s*年", text):
-        v = int(m.group(2))
+        v = int(m.group(1))
         best = v if best is None else max(best, v)
     for m in re.finditer(r"(\d+)\s*年以上", text):
         v = int(m.group(1))

@@ -99,7 +99,7 @@ export async function assembleContext(selection: ContextSelection, enforceLimits
       `期望薪资下限：${prefs.salaryMin ?? '未设置'}`,
       `包含关键词：${(prefs.keywordsInclude ?? []).join('、') || '无'}`,
       `排除关键词：${(prefs.keywordsExclude ?? []).join('、') || '无'}`,
-      `经验年限上限：${prefs.experienceMin ?? '不限'}`,
+      `工作经验年限：${prefs.experienceMin !== null ? `${prefs.experienceMin} 年` : '未填写'}`,
     ].join('\n')
     segments.push(segment('preferences', prefs.id, '求职偏好', content, prefs.updatedAt))
   }

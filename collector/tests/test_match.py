@@ -1,6 +1,6 @@
 import unittest
 
-from collector.src.match import location_match, match
+from collector.src.match import extract_min_years, location_match, match
 
 
 PREFS = {
@@ -34,6 +34,29 @@ class MatchTest(unittest.TestCase):
             with self.subTest(title=title):
                 ok, _ = match({"title": title, "location": "上海", "salary_max": 50000}, PREFS, "负责 AI 分析")
                 self.assertTrue(ok)
+
+    def test_experience_filter_uses_job_minimum_requirement(self):
+        prefs = {**PREFS, "experience_min": 3}
+        job = {"title": "AI 产品经理", "location": "上海", "salary_max": 50000}
+        ok, _ = match(job, prefs, "任职要求：3-5年工作经验")
+        self.assertTrue(ok)
+        ok, reason = match(job, prefs, "任职要求：5年以上工作经验")
+        self.assertFalse(ok)
+        self.assertIn("至少 5 年", reason)
+        ok, _ = match(job, prefs, "任职要求：3-5年工作经验，1年以上团队管理经验优先")
+        self.assertTrue(ok)
+        ok, _ = match({**job, "_require_work_years": "3-5年"}, prefs, "任职要求：5年以上工作经验")
+        self.assertTrue(ok)
+        ok, _ = match(job, prefs, "任职要求：经验不限")
+        self.assertTrue(ok)
+        ok, _ = match(job, {**PREFS, "experience_min": 0}, "任职要求：1-3年工作经验")
+        self.assertFalse(ok)
+
+    def test_extract_min_years(self):
+        self.assertEqual(extract_min_years("3-5年"), 3)
+        self.assertEqual(extract_min_years("5年以上"), 5)
+        self.assertEqual(extract_min_years("3-5年，1年以上团队管理经验优先"), 3)
+        self.assertIsNone(extract_min_years("经验不限"))
 
     def test_location_uses_current_preferences(self):
         self.assertTrue(location_match("深圳、杭州", "岗位", PREFS["locations"]))
