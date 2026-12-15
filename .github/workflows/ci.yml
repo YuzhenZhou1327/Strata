@@ -97,8 +97,7 @@ jobs:
     timeout-minutes: 15
     env:
       UV_PYTHON: '3.12'
-      NO_PROXY: ''
-      no_proxy: ''
+      NO_PROXY: '127.0.0.1,localhost'
     steps:
       - uses: actions/checkout@v7.0.1
 
