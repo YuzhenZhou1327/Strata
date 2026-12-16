@@ -27,12 +27,12 @@ jobs:
             artifact: Strata-Windows
             args: --win
             asset_glob: desktop/release/Strata-Setup-*.exe
-          # GitHub 公共 Apple Silicon runner（macos-14 已退役，macos-15/26/latest/xcode-27）当天持续排队超过 15 分钟被取消；
-          # 改用可立即调度的 Intel x64 runner 产出 x64 dmg，Apple Silicon 可经 Rosetta 2 运行。
-          - os: macos-15-intel
-            artifact: Strata-macOS-x64
-            args: --mac --x64
-            asset_glob: desktop/release/Strata-*-x64.dmg
+          # macOS 端只提供原生 Apple Silicon（arm64），不提供 Intel/x64。macos-14 已退役，macos-15 高峰常年排队；
+          # macos-26 是当前可调度的 arm64 稳定镜像。若约 15 分钟仍无 runner 被取消，release-auto-requeue.yml 会仅重跑失败的 macOS job。
+          - os: macos-26
+            artifact: Strata-macOS-arm64
+            args: --mac --arm64
+            asset_glob: desktop/release/Strata-*-arm64.dmg
     env:
       UV_PYTHON: '3.12'
     steps:
