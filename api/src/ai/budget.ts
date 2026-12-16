@@ -73,7 +73,7 @@ async function totalsForDate(
 }
 
 async function reserveModelCallAtomic(input: ReserveInput): Promise<Reservation> {
-  const prices = modelPrices(input.model)
+  const prices = modelPrices(input.model, process.env, input.provider)
   if (budgetEnforced() && !prices) {
     throw new BudgetConfigError(`模型 ${input.model} 缺少完整价格配置`)
   }
@@ -166,7 +166,7 @@ export async function settleModelCall(input: {
       .for('update')
     if (!row || (row.status !== 'reserved' && row.status !== 'running')) return
     date = row.budgetDate
-    const prices = modelPrices(row.model)
+    const prices = modelPrices(row.model, process.env, row.provider)
     const actual = input.usage && prices ? actualMicros(input.usage, prices) : cnyToMicros(row.reservedAmount)
     const [updated] = await tx
       .update(modelUsageRequests)

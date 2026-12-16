@@ -10,6 +10,7 @@ testUrl.pathname = '/strata_m5_test'
 process.env.DATABASE_URL = testUrl.toString()
 process.env.MOONSHOT_API_KEY = 'fake-key'
 process.env.MOONSHOT_MODEL = 'fake-scoring'
+process.env.AI_CHAT_ENABLED = 'true'
 process.env.AI_BUDGET_ENFORCE = 'true'
 for (const name of ['INPUT', 'OUTPUT', 'CACHE_HIT', 'CACHE_WRITE_5M', 'CACHE_WRITE_1H']) {
   process.env[`AI_PRICE_FAKE_SCORING_${name}_CNY_PER_MTOK`] = '1'
@@ -78,4 +79,49 @@ test('仅行业变化触发受控重评，保存相同内容不重复触发', as
   assert.equal(second.status, 200)
   await new Promise((resolve) => setTimeout(resolve, 50))
   assert.equal(calls, 1)
+})
+
+test('experienceMin 缺省不清空已存值；显式 null 清空、0 有效；非法数值返回 400', async () => {
+  // 本测试只验证偏好保存语义，关闭 AI 避免异步重评与其它测试的 fetch stub 相互干扰
+  const previousAiEnabled = process.env.AI_CHAT_ENABLED
+  process.env.AI_CHAT_ENABLED = 'false'
+  try {
+    const app = new Hono().route('/api/preferences', preferencesRoute)
+    const put = (body: Record<string, unknown>) => app.request('/api/preferences', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const first = await put({ ...payload([]), experienceMin: 3, backgroundText: '虚构背景' })
+    assert.equal(first.status, 200)
+    assert.equal((await first.json()).experienceMin, 3)
+
+    const legacy = payload([])
+    delete (legacy as Partial<typeof legacy>).experienceMin
+    const second = await put(legacy)
+    assert.equal(second.status, 200)
+    assert.equal((await second.json()).experienceMin, 3)
+    assert.equal((await loadPrefs()).experienceMin, 3)
+
+    const cleared = await put({ ...legacy, experienceMin: null })
+    assert.equal(cleared.status, 200)
+    assert.equal((await cleared.json()).experienceMin, null)
+
+    const zero = await put({ ...legacy, experienceMin: 0 })
+    assert.equal(zero.status, 200)
+    assert.equal((await zero.json()).experienceMin, 0)
+
+    for (const invalid of [-1, 1.5]) {
+      assert.equal((await put({ ...legacy, experienceMin: invalid })).status, 400)
+    }
+    assert.equal((await loadPrefs()).experienceMin, 0)
+    // salary_min 是 integer 列，小数必须 400 而不是保存时 500
+    assert.equal((await put({ ...legacy, salaryMin: 0.5 })).status, 400)
+    assert.equal((await put({ ...legacy, salaryMin: 25000 })).status, 200)
+    assert.equal((await loadPrefs()).salaryMin, 25000)
+    assert.equal((await put({ ...legacy, salaryMin: -1 })).status, 400)
+  } finally {
+    if (previousAiEnabled === undefined) delete process.env.AI_CHAT_ENABLED
+    else process.env.AI_CHAT_ENABLED = previousAiEnabled
+  }
 })

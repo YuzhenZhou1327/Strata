@@ -2,6 +2,9 @@
 // 最终排序分 = LLM 主导分（jobs.llm_eval 缓存）+ 反馈调整；LLM 缺失 → 规则参考分 + 反馈调整
 import { sql } from 'drizzle-orm'
 import { db } from './db'
+import { extractMinYears } from './experience'
+
+export { extractMinYears } from './experience'
 
 export interface Prefs {
   industries: string[]
@@ -25,6 +28,8 @@ export interface JobRow {
   source: string
   sourceUrl: string
   description: string | null
+  /** 采集时落库的结构化最低经验要求；null/缺省时从 JD 回退解析 */
+  minExperienceYears?: number | null
   postedAt: string | null
   collectedAt: Date
   archivedAt?: Date | null
@@ -105,20 +110,6 @@ function hitAny(text: string, keywords: string[]): string[] {
   return keywords.filter((k) => k && low.includes(k.toLowerCase()))
 }
 
-/** JD 文本提取岗位经验要求下限（与 collector match.py extract_min_years 同规则） */
-function extractMinYears(text: string): number | null {
-  let best: number | null = null
-  for (const m of text.matchAll(/(\d+)\s*(?:-|~|—|–|到|至)\s*(\d+)\s*年/g)) {
-    const v = parseInt(m[1], 10)
-    best = best === null ? v : Math.max(best, v)
-  }
-  for (const m of text.matchAll(/(\d+)\s*年以上/g)) {
-    const v = parseInt(m[1], 10)
-    best = best === null ? v : Math.max(best, v)
-  }
-  return best
-}
-
 function daysSince(dateStr: string | null, now: Date): number | null {
   if (!dateStr) return null
   const d = new Date(dateStr)
@@ -162,7 +153,7 @@ export function ruleScore(
 
   // 经验 20：岗位最低要求≤我的经验年限=20；高出 2 年内=13；提取不到=10（中性）；高出更多=7
   let experience = 10
-  const years = extractMinYears(jd)
+  const years = job.minExperienceYears ?? extractMinYears(jd)
   if (prefs.experienceMin !== null && years !== null) {
     if (years <= prefs.experienceMin) experience = 20
     else if (years <= prefs.experienceMin + 2) experience = 13

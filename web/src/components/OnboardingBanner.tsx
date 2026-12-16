@@ -43,21 +43,21 @@ export function OnboardingBanner({ onOpenSettings }: { onOpenSettings: () => voi
 
   const check = useCallback(async () => {
     try {
-      const [settings, preferences, jobs] = await Promise.all([
+      const [settings, preferences, jobs, hiddenJobs] = await Promise.all([
         getAppSettings().catch(() => null),
         repository.getPreferences().catch(() => null),
         repository.listJobs().catch(() => null),
+        repository.countHiddenJobs().catch(() => 0),
       ])
       setState({
-        // 只认「AI 已启用 + 至少一个启用且有密钥且带模型的服务商」；
+        // 只认「AI 已启用 + 至少一个启用、有密钥且带可流式模型的服务商」；
         // 空密钥的占位服务商（旧版本首启遗留的 kimi）不算已配置。
-        aiConfigured: Boolean(settings?.ai.enabled) && (settings?.ai.providers ?? []).some((provider: {
-          enabled: boolean
-          apiKey: string
-          models: unknown[]
-        }) => provider.enabled && Boolean(provider.apiKey?.trim()) && provider.models.length > 0),
+        aiConfigured: Boolean(settings?.ai.enabled) && (settings?.ai.providers ?? []).some((provider) =>
+          provider.enabled
+          && Boolean(provider.apiKey?.trim())
+          && provider.models.some((model) => Boolean(model.model?.trim()) && model.capabilities?.streaming !== false)),
         preferencesFilled: Boolean(preferences && (preferences.roles.length > 0 || preferences.backgroundText)),
-        jobsCollected: Boolean(jobs && jobs.length > 0),
+        jobsCollected: Boolean(jobs && (jobs.length > 0 || hiddenJobs > 0)),
       })
     } catch {
       setState(null)
@@ -66,9 +66,13 @@ export function OnboardingBanner({ onOpenSettings }: { onOpenSettings: () => voi
 
   useEffect(() => {
     void check()
-    const onSettingsSaved = () => void check()
-    window.addEventListener('strata:settings-saved', onSettingsSaved)
-    return () => window.removeEventListener('strata:settings-saved', onSettingsSaved)
+    const onRefresh = () => void check()
+    window.addEventListener('strata:settings-saved', onRefresh)
+    window.addEventListener('strata:jobs-collected', onRefresh)
+    return () => {
+      window.removeEventListener('strata:settings-saved', onRefresh)
+      window.removeEventListener('strata:jobs-collected', onRefresh)
+    }
   }, [check, pathname])
 
   if (dismissed || !state || isAllDone(state)) return null
@@ -92,14 +96,14 @@ export function OnboardingBanner({ onOpenSettings }: { onOpenSettings: () => voi
             done={state.aiConfigured}
             index={1}
             title="配置 AI 服务商"
-            desc="设置 → AI 配置：选预设填密钥，拉取模型列表勾选导入。"
+            desc="设置 → AI 设置：选预设填密钥，拉取模型列表勾选导入。"
             action={<button type="button" className="rounded-md border px-2 py-1 text-xs hover:bg-muted" onClick={onOpenSettings}>去配置</button>}
           />
           <StepRow
             done={state.preferencesFilled}
             index={2}
             title="填写求职偏好"
-            desc="岗位流 → 推荐设置：目标职能、意向城市与个人背景。"
+            desc="岗位流 → 推荐设置：填写目标职能或个人背景（也可补充意向城市与关键词）。"
             action={<a href="/jobs?pref=open" className="mt-0.5 rounded-md border px-2 py-1 text-xs hover:bg-muted">去填写</a>}
           />
           <StepRow

@@ -11,10 +11,12 @@ import {
   type CompletionOutcome,
   type ListModelsInput,
   type ProviderAdapter,
+  type ProviderModelInfo,
   type ProviderMessage,
 } from './types'
 
 const ANTHROPIC_VERSION = '2023-06-01'
+const LIST_MODELS_TIMEOUT_MS = 20_000
 
 function anthropicBase(baseUrl: string): string {
   const trimmed = trimSlash(baseUrl)
@@ -53,19 +55,26 @@ interface AnthropicUsage {
   output_tokens?: number
   cache_read_input_tokens?: number
   cache_creation_input_tokens?: number
+  cache_creation?: {
+    ephemeral_5m_input_tokens?: number
+    ephemeral_1h_input_tokens?: number
+  }
 }
 
 function mapUsage(usage: AnthropicUsage | undefined, outputTokens: number | undefined): TokenUsage | null {
   if (!usage) return null
-  const inputTotal = usage.input_tokens ?? 0
   const cacheHit = usage.cache_read_input_tokens ?? 0
-  const cacheWrite = usage.cache_creation_input_tokens ?? 0
+  const write5m = usage.cache_creation?.ephemeral_5m_input_tokens ?? 0
+  const write1h = usage.cache_creation?.ephemeral_1h_input_tokens ?? 0
+  const cacheWrite = usage.cache_creation_input_tokens ?? (write5m + write1h)
   return {
-    inputTokens: Math.max(0, inputTotal - cacheHit - cacheWrite),
+    // Anthropic 的 input_tokens 本身不含缓存读写（缓存命中/写入是单列字段），不能再相减。
+    inputTokens: usage.input_tokens ?? 0,
     cacheHitTokens: cacheHit,
     cacheWriteTokens: cacheWrite,
     outputTokens: outputTokens ?? usage.output_tokens ?? 0,
-    cacheTtl: '5m',
+    // TokenUsage 只有单一 cacheTtl：1h 写入存在时按 1h 计价（混合 5m+1h 时属于保守高估）。
+    cacheTtl: write1h > 0 ? '1h' : '5m',
   }
 }
 
@@ -138,16 +147,34 @@ export const anthropicAdapter: ProviderAdapter = {
     })
     const bodyText = await resp.text()
     if (!resp.ok) return { ok: false, status: resp.status, bodySnippet: bodyText.slice(0, 200) }
-    let payload: { content?: { type?: string; text?: string }[]; stop_reason?: string; usage?: AnthropicUsage }
+    let payload: { content?: unknown; stop_reason?: string; usage?: AnthropicUsage; error?: unknown; type?: string }
     try {
-      payload = JSON.parse(bodyText)
+      const parsed: unknown = JSON.parse(bodyText)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ok: false, status: resp.status, bodySnippet: `响应不是 JSON 对象: ${bodyText.slice(0, 180)}` }
+      }
+      payload = parsed as typeof payload
     } catch {
-      payload = {}
+      return { ok: false, status: resp.status, bodySnippet: `HTTP 200 响应不是有效 JSON: ${bodyText.slice(0, 180)}` }
+    }
+    if (payload.error || payload.type === 'error') {
+      return { ok: false, status: resp.status, bodySnippet: `上游返回 error: ${bodyText.slice(0, 180)}` }
+    }
+    if (!Array.isArray(payload.content)) {
+      return { ok: false, status: resp.status, bodySnippet: `响应缺少 content 数组: ${bodyText.slice(0, 180)}` }
+    }
+    const content = payload.content
+      .filter((block): block is { type?: string; text?: string } => Boolean(block) && typeof block === 'object')
+      .filter((block) => block.type === 'text')
+      .map((block) => block.text ?? '')
+      .join('')
+    if (!content.trim()) {
+      return { ok: false, status: resp.status, bodySnippet: `响应缺少有效内容: ${bodyText.slice(0, 180)}` }
     }
     return {
       ok: true,
       result: {
-        content: (payload.content ?? []).filter((block) => block.type === 'text').map((block) => block.text ?? '').join(''),
+        content,
         reasoning: '',
         finishReason: mapStopReason(payload.stop_reason),
         usage: mapUsage(payload.usage, undefined),
@@ -156,11 +183,38 @@ export const anthropicAdapter: ProviderAdapter = {
   },
 
   async listModels(input: ListModelsInput) {
-    const resp = await fetch(`${anthropicBase(input.baseUrl)}/models`, {
-      headers: { 'x-api-key': input.apiKey, 'anthropic-version': ANTHROPIC_VERSION, ...resolveDynamicHeaders(input.defaultHeaders, undefined) },
-    })
-    if (!resp.ok) throw new Error(`HTTP_${resp.status}: ${(await resp.text().catch(() => '')).slice(0, 200)}`)
-    const body = (await resp.json().catch(() => ({}))) as { data?: unknown[] }
-    return (body.data ?? []).map(toModelInfo).filter((item): item is NonNullable<typeof item> => item !== null)
+    const headers = { 'x-api-key': input.apiKey, 'anthropic-version': ANTHROPIC_VERSION, ...resolveDynamicHeaders(input.defaultHeaders, undefined) }
+    const signal = input.signal ?? AbortSignal.timeout(LIST_MODELS_TIMEOUT_MS)
+    const models: ProviderModelInfo[] = []
+    const seen = new Set<string>()
+    let afterId: string | undefined
+    for (let page = 0; page < 50; page++) {
+      const query = afterId ? `?after_id=${encodeURIComponent(afterId)}&limit=1000` : ''
+      const resp = await fetch(`${anthropicBase(input.baseUrl)}/models${query}`, { headers, signal })
+      if (!resp.ok) throw new Error(`HTTP_${resp.status}: ${(await resp.text().catch(() => '')).slice(0, 200)}`)
+      const bodyText = await resp.text()
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(bodyText)
+      } catch {
+        throw new Error(`模型列表响应不是有效 JSON: ${bodyText.slice(0, 160)}`)
+      }
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('模型列表响应不是 JSON 对象')
+      const body = parsed as { data?: unknown; has_more?: unknown; last_id?: unknown; error?: unknown }
+      if (body.error) throw new Error(`上游返回 error: ${JSON.stringify(body.error).slice(0, 160)}`)
+      if (!Array.isArray(body.data)) throw new Error('模型列表响应缺少 data 数组')
+      for (const raw of body.data) {
+        const info = toModelInfo(raw)
+        if (info && !seen.has(info.id)) {
+          seen.add(info.id)
+          models.push(info)
+        }
+      }
+      if (body.has_more !== true) return models
+      const lastId = typeof body.last_id === 'string' ? body.last_id : ''
+      if (!lastId || lastId === afterId) throw new Error('模型列表分页缺少有效的 last_id')
+      afterId = lastId
+    }
+    throw new Error('模型列表分页超过 50 页上限')
   },
 }

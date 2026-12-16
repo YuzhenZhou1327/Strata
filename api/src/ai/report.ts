@@ -24,7 +24,13 @@ import {
 } from './context'
 import { estimateTokens, type TokenUsage } from './pricing'
 import { getBudgetStatus } from './budget'
-import { catalogEntry, catalogEntryByModel, modelCatalog } from './modelCatalog'
+import {
+  catalogEntry,
+  catalogEntryByModel,
+  isCatalogEntryUsable,
+  resolveModelEntry,
+  type ChatModelCatalogEntry,
+} from './modelCatalog'
 import { extractJson, providerAdapter } from './providers'
 import { getSettings } from '../settings/store'
 
@@ -73,7 +79,7 @@ type SourceRecord = {
 }
 
 function reportEnabled() {
-  return process.env.RESUME_STRATEGY_ENABLED?.trim().toLowerCase() === 'true'
+  return getSettings().ai.enabled
 }
 
 async function activeInterestedJobs() {
@@ -213,7 +219,9 @@ async function currentReport() {
 /** 报告模型：settings.reportModelId → defaultModelId → 目录第一个；每次现查。 */
 export function reportModelEntry() {
   const settings = getSettings().ai
-  return catalogEntry(settings.reportModelId ?? settings.defaultModelId) ?? modelCatalog()[0] ?? null
+  const report = settings.reportModelId ? catalogEntry(settings.reportModelId) : null
+  if (report && isCatalogEntryUsable(report, 'task')) return report
+  return resolveModelEntry(settings.defaultModelId, 'task')
 }
 
 export async function reportState() {
@@ -273,6 +281,8 @@ export async function saveReportSelection(input: unknown) {
 }
 
 const activeReports = new Map<string, AbortController>()
+/** 报告任务只落库上游模型名；本次进程内按任务 id 固定创建时选中的 provider/model，避免同名模型串到别的服务商。 */
+const reportModelEntries = new Map<string, ChatModelCatalogEntry>()
 
 export function cancelReport(id: string): boolean {
   const controller = activeReports.get(id)
@@ -330,14 +340,18 @@ async function runReport(id: string) {
   const [task] = await db.select().from(resumeStrategyReports).where(eq(resumeStrategyReports.id, id))
   if (!task) {
     activeReports.delete(id)
+    reportModelEntries.delete(id)
     return
   }
+  const entry = reportModelEntries.get(id) ?? catalogEntryByModel(task.model)
+  reportModelEntries.delete(id)
   let reservationId: string | null = null
   let upstreamAttempted = false
   let usage: TokenUsage | null = null
   let status = 'done'
   let errorCode: string | null = null
   try {
+    if (!getSettings().ai.enabled) throw new Error('FEATURE_DISABLED')
     const sources = await snapshotsForReport(id)
     const previous = task.generationMode === 'rebuild' ? [] : await db
       .select()
@@ -353,10 +367,9 @@ async function runReport(id: string) {
       added_or_changed_job_ids: [...diff.added_job_ids, ...diff.changed_job_ids],
       removed_job_ids: diff.removed_job_ids,
     }
-    const entry = catalogEntryByModel(task.model)
     if (!entry || !entry.enabled || !entry.apiKey) throw new Error('MODEL_NOT_CONFIGURED')
     const reservation = await reserveModelCall({
-      purpose: 'resume_strategy', provider: entry.provider, model: task.model,
+      purpose: 'resume_strategy', provider: entry.provider, model: entry.model,
       estimatedInputTokens: estimateTokens(JSON.stringify(prompt)), maxCompletionTokens: MAX_COMPLETION_TOKENS,
       businessId: id, requestId: randomUUID(),
     })
@@ -378,7 +391,8 @@ async function runReport(id: string) {
         { role: 'user', content: JSON.stringify(prompt) },
       ],
     })
-    usage = outcome.ok ? outcome.result.usage : null
+    // 与对话/评分统一：能力关闭 usage 时忽略偶然返回的 usage，按预留保守结算。
+    usage = outcome.ok && entry.capabilities.usage ? outcome.result.usage : null
     if (!outcome.ok) throw new Error(`HTTP_${outcome.status}`)
     if (outcome.result.finishReason === 'length') {
       status = 'truncated'
@@ -401,6 +415,7 @@ async function runReport(id: string) {
     }
     await db.update(resumeStrategyReports).set({ status, errorCode, usageRequestId: reservationId, completedAt: new Date() }).where(eq(resumeStrategyReports.id, id))
     activeReports.delete(id)
+    reportModelEntries.delete(id)
   }
 
 }
@@ -441,6 +456,7 @@ async function generateReportAtomic(input?: { selection?: unknown; mode?: 'initi
     reportId: task.id, sourceType: source.sourceType, sourceId: source.sourceId,
     version: source.version, hash: source.hash, content: source.content,
   })))
+  reportModelEntries.set(task.id, reportEntry)
   void runReport(task.id)
   return { noChange: false, report: task }
 }

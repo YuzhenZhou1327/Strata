@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CircleAlert, CircleCheck, LoaderCircle, Plus, RefreshCw, Trash2, Zap } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,6 +14,7 @@ import {
 } from '@/lib/settingsApi'
 import { cn } from '@/lib/utils'
 import { CUSTOM_PRESET_ID, findPreset, PROVIDER_PRESETS, type ProviderPreset } from '@/lib/providerPresets'
+import { resolveDefaultModelId, usableModelOptions } from '@/lib/aiSettingsRules'
 import type {
   AIModelCapabilities,
   AIModelPricing,
@@ -71,6 +72,9 @@ interface DraftModel {
   /** 仅用于 React key，不提交 */
   key: string
   id: string
+  /** 已保存模型快照；新导入/手动添加但尚未保存的模型为 null。 */
+  savedModelId: string | null
+  savedModel: string | null
   label: string
   model: string
   maxCompletionTokens: string
@@ -81,6 +85,12 @@ interface DraftModel {
 interface DraftProvider {
   key: string
   id: string
+  /** 已保存服务商的原始 id；新添加但未保存的卡片为 null，只有后者允许改 id。 */
+  savedProviderId: string | null
+  /** 已保存时的连接快照，用于判断连接字段是否被改动。 */
+  savedProtocol: ProviderProtocol | null
+  savedBaseUrl: string | null
+  savedDefaultHeaders: Record<string, string> | null
   label: string
   protocol: ProviderProtocol
   baseUrl: string
@@ -147,6 +157,26 @@ function formatTokens(value: number): string {
   return String(value)
 }
 
+function normalizeBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '')
+}
+
+function normalizeHeaders(headers: Record<string, string>): string {
+  return JSON.stringify(Object.entries(headers).sort(([left], [right]) => left.localeCompare(right)))
+}
+
+function connectionChangedSinceSave(provider: DraftProvider): boolean {
+  if (
+    !provider.savedProviderId
+    || provider.savedProtocol === null
+    || provider.savedBaseUrl === null
+    || provider.savedDefaultHeaders === null
+  ) return false
+  return provider.protocol !== provider.savedProtocol
+    || normalizeBaseUrl(provider.baseUrl) !== normalizeBaseUrl(provider.savedBaseUrl)
+    || normalizeHeaders(provider.defaultHeaders) !== normalizeHeaders(provider.savedDefaultHeaders)
+}
+
 function nextProviderId(providers: DraftProvider[]): string {
   const taken = new Set(providers.map((provider) => provider.id))
   let index = 1
@@ -188,6 +218,8 @@ function modelFromInfo(
   return {
     key: nextKey('model'),
     id,
+    savedModelId: null,
+    savedModel: null,
     label: info.label?.trim() || info.id,
     model: info.id,
     maxCompletionTokens: String(maxCompletionTokens),
@@ -219,6 +251,10 @@ function toDraft(ai: AISettingsInput): AIDraft {
     providers: ai.providers.map((provider) => ({
       key: nextKey('provider'),
       id: provider.id,
+      savedProviderId: provider.id,
+      savedProtocol: provider.protocol,
+      savedBaseUrl: provider.baseUrl,
+      savedDefaultHeaders: { ...(provider.defaultHeaders ?? {}) },
       label: provider.label,
       protocol: provider.protocol,
       baseUrl: provider.baseUrl,
@@ -229,6 +265,8 @@ function toDraft(ai: AISettingsInput): AIDraft {
       models: provider.models.map((model) => ({
         key: nextKey('model'),
         id: model.id,
+        savedModelId: model.id,
+        savedModel: model.model,
         label: model.label,
         model: model.model,
         maxCompletionTokens: String(model.maxCompletionTokens),
@@ -254,14 +292,27 @@ function toPayload(draft: AIDraft): { payload: AISettingsInput; problems: string
     problems.push('每日预算需为 0–10000 之间的数字（元）。')
   }
   const seenModelIds = new Set<string>()
+  const seenProviderIds = new Set<string>()
   const providers = draft.providers.map((provider, providerIndex) => {
     const providerName = provider.label.trim() || `服务商 ${providerIndex + 1}`
     if (!PROVIDER_ID_PATTERN.test(provider.id)) {
       problems.push(`${providerName}：标识需匹配小写字母/数字/-/_，且以字母或数字开头（最长 40 位）。`)
+    } else if (seenProviderIds.has(provider.id)) {
+      problems.push(`${providerName}：服务商标识 ${provider.id} 与其他服务商重复，请为新添加的服务商修改标识。`)
+    } else {
+      seenProviderIds.add(provider.id)
     }
     if (!provider.label.trim()) problems.push(`服务商 ${providerIndex + 1}：名称不能为空。`)
     if (!HTTP_URL_PATTERN.test(provider.baseUrl.trim())) {
       problems.push(`${providerName}：API 根地址需以 http:// 或 https:// 开头。`)
+    }
+    if (
+      provider.savedProviderId
+      && provider.savedApiKey
+      && provider.apiKey.trim() === ''
+      && connectionChangedSinceSave(provider)
+    ) {
+      problems.push(`${providerName}：已修改协议或 API 根地址。保存前请在密钥框重新输入 API 密钥；留空只会保留旧连接对应的密钥，不能改用于新地址。`)
     }
     const models = provider.models.map((model, modelIndex) => {
       const modelName = model.label.trim() || model.model.trim() || `模型 ${modelIndex + 1}`
@@ -322,14 +373,24 @@ function toPayload(draft: AIDraft): { payload: AISettingsInput; problems: string
       models,
     }
   })
-  const knownIds = new Set(providers.flatMap((provider) => provider.models.map((model) => model.id)))
-  const keep = (id: string | null) => (id && knownIds.has(id) ? id : null)
+  const usableModels = usableModelOptions(draft.providers)
+  const usableIds = new Set(usableModels.map((model) => model.id))
+  const defaultModelId = resolveDefaultModelId(draft.defaultModelId, usableModels)
+  const checkPurposeModel = (label: string, id: string | null): string | null => {
+    if (id === null) return null
+    if (usableIds.has(id)) return id
+    const modelName = draft.providers.flatMap((provider) => provider.models).find((model) => model.id === id)?.label.trim() || id
+    problems.push(`${label}「${modelName}」当前不可用：需所属服务商已启用、已配置密钥，且模型上游名非空并勾选「流式输出」。请重新选择，或改为“跟随默认”。`)
+    return id
+  }
+  const scoringModelId = checkPurposeModel('评分模型', draft.scoringModelId)
+  const reportModelId = checkPurposeModel('简历报告模型', draft.reportModelId)
   return {
     payload: {
       enabled: draft.enabled,
-      defaultModelId: keep(draft.defaultModelId),
-      scoringModelId: keep(draft.scoringModelId),
-      reportModelId: keep(draft.reportModelId),
+      defaultModelId,
+      scoringModelId,
+      reportModelId,
       dailyBudgetCny: budget,
       budgetEnforce: draft.budgetEnforce,
       providers,
@@ -559,7 +620,7 @@ function ModelCard({
   )
 }
 
-export function AiSettingsGroup() {
+export function AiSettingsGroup({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const [draft, setDraft] = useState<AIDraft | null>(null)
   const [budget, setBudget] = useState<BudgetStatus | null>(null)
   const [loading, setLoading] = useState(true)
@@ -571,15 +632,23 @@ export function AiSettingsGroup() {
   const [pickers, setPickers] = useState<Record<string, PickerState>>({})
   const [showPresetPicker, setShowPresetPicker] = useState(false)
   const [focusProviderKey, setFocusProviderKey] = useState<string | null>(null)
+  const checksEpoch = useRef(0)
+  const testSequences = useRef<Record<string, number>>({})
+  const pickerSequences = useRef<Record<string, number>>({})
+
+  const resetChecks = useCallback(() => {
+    checksEpoch.current += 1
+    setTests({})
+    setPickers({})
+  }, [])
 
   const load = useCallback(async () => {
+    resetChecks()
     try {
       const settings = await getAppSettings()
       setDraft(toDraft(settings.ai))
       setDirty(false)
       setMessage(null)
-      setTests({})
-      setPickers({})
       setBudget(await getBudgetStatus().catch(() => null))
     } catch (error) {
       setDraft(null)
@@ -587,7 +656,7 @@ export function AiSettingsGroup() {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [resetChecks])
 
   const retry = () => {
     setLoading(true)
@@ -599,13 +668,47 @@ export function AiSettingsGroup() {
     void load()
   }, [load])
 
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
+
   const updateDraft = (updater: (current: AIDraft) => AIDraft) => {
     setDirty(true)
     setMessage(null)
     setDraft((current) => (current ? updater(current) : current))
   }
 
+  const invalidateTests = (key: string) => {
+    testSequences.current[key] = (testSequences.current[key] ?? 0) + 1
+    setTests((current) => {
+      if (!(key in current)) return current
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+  }
+
+  const invalidatePickers = (key: string) => {
+    pickerSequences.current[key] = (pickerSequences.current[key] ?? 0) + 1
+    setPickers((current) => {
+      if (!(key in current)) return current
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+  }
+
+  const invalidateChecks = (key: string) => {
+    invalidateTests(key)
+    invalidatePickers(key)
+  }
+
   const patchProvider = (key: string, patch: Partial<DraftProvider>) => {
+    if (['protocol', 'baseUrl', 'apiKey', 'defaultHeaders', 'enabled', 'id'].some((field) => field in patch)) {
+      invalidateChecks(key)
+    }
     updateDraft((current) => ({
       ...current,
       providers: current.providers.map((provider) => (provider.key === key ? { ...provider, ...patch } : provider)),
@@ -613,6 +716,7 @@ export function AiSettingsGroup() {
   }
 
   const patchModel = (providerKey: string, modelKey: string, patch: Partial<DraftModel>) => {
+    if ('model' in patch || 'maxCompletionTokens' in patch || 'capabilities' in patch || 'id' in patch) invalidateChecks(providerKey)
     updateDraft((current) => ({
       ...current,
       providers: current.providers.map((provider) => provider.key === providerKey
@@ -640,6 +744,10 @@ export function AiSettingsGroup() {
           {
             key,
             id,
+            savedProviderId: null,
+            savedProtocol: null,
+            savedBaseUrl: null,
+            savedDefaultHeaders: null,
             label: preset?.label ?? '自定义服务商',
             protocol: preset?.protocol ?? 'openai-completions',
             baseUrl: preset?.baseUrl ?? '',
@@ -670,6 +778,7 @@ export function AiSettingsGroup() {
   const removeProvider = (provider: DraftProvider) => {
     const label = provider.label.trim() || provider.id || '未命名服务商'
     if (!window.confirm(`删除服务商「${label}」及其 ${provider.models.length} 个模型？点击「保存」后生效。`)) return
+    invalidateChecks(provider.key)
     updateDraft((current) => ({
       ...current,
       providers: current.providers.filter((item) => item.key !== provider.key),
@@ -677,6 +786,7 @@ export function AiSettingsGroup() {
   }
 
   const addModel = (providerKey: string) => {
+    invalidateTests(providerKey)
     updateDraft((current) => {
       const taken = new Set(current.providers.flatMap((provider) => provider.models.map((model) => model.id)))
       return {
@@ -689,6 +799,7 @@ export function AiSettingsGroup() {
   }
 
   const removeModel = (providerKey: string, modelKey: string) => {
+    invalidateTests(providerKey)
     updateDraft((current) => ({
       ...current,
       providers: current.providers.map((provider) => provider.key === providerKey
@@ -700,12 +811,40 @@ export function AiSettingsGroup() {
   const testProvider = async (provider: DraftProvider) => {
     const apiKey = provider.apiKey.trim()
     const baseUrl = provider.baseUrl.trim()
+    const model = provider.models.find((item) => item.model.trim() !== '')
+    if (!model) {
+      setTests((current) => ({
+        ...current,
+        [provider.key]: { loading: false, error: '请先拉取或添加一个模型后再测试连通性。' },
+      }))
+      return
+    }
+    const sequence = (testSequences.current[provider.key] ?? 0) + 1
+    testSequences.current[provider.key] = sequence
+    const epoch = checksEpoch.current
+    const isCurrent = () => epoch === checksEpoch.current && testSequences.current[provider.key] === sequence
+    const maxCompletionTokens = Number(model.maxCompletionTokens)
     setTests((current) => ({ ...current, [provider.key]: { loading: true } }))
     try {
       let result: AIModelTestResult
-      if (!apiKey && provider.savedApiKey) {
-        // 已保存密钥：服务端用库内真实密钥测，不需要用户重新粘贴
-        result = await testModelConnection({ providerId: provider.id, model: provider.models[0]?.model })
+      const modelPayload = {
+        model: model.model.trim(),
+        capabilities: model.capabilities,
+        ...(Number.isInteger(maxCompletionTokens) && maxCompletionTokens >= 1 && maxCompletionTokens <= 64000
+          ? { maxCompletionTokens }
+          : {}),
+      }
+      if (!apiKey && provider.savedProviderId && provider.savedApiKey) {
+        // 已保存密钥：服务端只用库内密钥与库内连接配置，草稿里的新地址必须先输入新密钥才能测。
+        if (connectionChangedSinceSave(provider)) {
+          throw new Error('已修改协议或 API 根地址：留空密钥只能测试已保存的配置；测试新地址请先重新输入 API 密钥。')
+        }
+        const isUnchangedSavedModel = model.savedModelId === model.id && model.savedModel?.trim() === model.model.trim()
+        result = await testModelConnection({
+          providerId: provider.savedProviderId,
+          ...(isUnchangedSavedModel ? { modelId: model.id } : {}),
+          ...modelPayload,
+        })
       } else {
         if (!apiKey) throw new Error('请先填写 API 密钥。')
         if (!HTTP_URL_PATTERN.test(baseUrl)) throw new Error('请先填写有效的 API 根地址（http(s)://…）。')
@@ -713,12 +852,14 @@ export function AiSettingsGroup() {
           protocol: provider.protocol,
           baseUrl,
           apiKey,
-          model: provider.models[0]?.model,
+          ...modelPayload,
           defaultHeaders: provider.defaultHeaders,
         })
       }
+      if (!isCurrent()) return
       setTests((current) => ({ ...current, [provider.key]: { loading: false, result } }))
     } catch (error) {
+      if (!isCurrent()) return
       setTests((current) => ({ ...current, [provider.key]: { loading: false, error: errorText(error) } }))
     }
   }
@@ -730,7 +871,7 @@ export function AiSettingsGroup() {
       setPickers((current) => ({ ...current, [provider.key]: { loading: false, error } }))
     }
     // 已保存过密钥就可以直接拉列表（服务端用库内密钥），不必重新输入
-    const useSaved = !apiKey && Boolean(provider.savedApiKey)
+    const useSaved = !apiKey && Boolean(provider.savedProviderId) && Boolean(provider.savedApiKey)
     if (!apiKey && !useSaved) {
       fail('请先填写 API 密钥（拉取模型列表需要能访问上游）。')
       return
@@ -739,15 +880,24 @@ export function AiSettingsGroup() {
       fail('请先填写有效的 API 根地址（http(s)://…）。')
       return
     }
+    if (useSaved && connectionChangedSinceSave(provider)) {
+      fail('已修改协议或 API 根地址：拉取新地址的模型列表需要重新输入 API 密钥；留空密钥只能使用已保存的连接。')
+      return
+    }
+    const sequence = (pickerSequences.current[provider.key] ?? 0) + 1
+    pickerSequences.current[provider.key] = sequence
+    const epoch = checksEpoch.current
+    const isCurrent = () => epoch === checksEpoch.current && pickerSequences.current[provider.key] === sequence
     setPickers((current) => ({ ...current, [provider.key]: { loading: true } }))
     try {
       const result = await fetchProviderModels({
         protocol: provider.protocol,
         baseUrl,
         ...(apiKey ? { apiKey } : {}),
-        ...(useSaved ? { providerId: provider.id } : {}),
+        ...(useSaved ? { providerId: provider.savedProviderId! } : {}),
         defaultHeaders: provider.defaultHeaders,
       })
+      if (!isCurrent()) return
       const existing = new Set(provider.models.map((model) => model.model))
       const candidates = result.models
         .filter((model) => !existing.has(model.id))
@@ -760,6 +910,7 @@ export function AiSettingsGroup() {
       }
       setPickers((current) => ({ ...current, [provider.key]: { loading: false, candidates } }))
     } catch (error) {
+      if (!isCurrent()) return
       fail(errorText(error))
     }
   }
@@ -788,7 +939,10 @@ export function AiSettingsGroup() {
         ...current,
         [providerKey]: {
           ...picker,
-          candidates: picker.candidates.map((candidate) => ({ ...candidate, selected })),
+          candidates: picker.candidates.map((candidate) => ({
+            ...candidate,
+            selected: selected && !/embed|rerank/i.test(candidate.id),
+          })),
         },
       }
     })
@@ -797,6 +951,7 @@ export function AiSettingsGroup() {
   const addSelectedModels = (providerKey: string) => {
     const selected = pickers[providerKey]?.candidates?.filter((candidate) => candidate.selected) ?? []
     if (!selected.length) return
+    invalidateTests(providerKey)
     updateDraft((current) => {
       const taken = new Set(current.providers.flatMap((provider) => provider.models.map((model) => model.id)))
       let importedFirst: string | null = null
@@ -838,8 +993,7 @@ export function AiSettingsGroup() {
       const saved = await saveAISettings(payload)
       setDraft(toDraft(saved.ai))
       setDirty(false)
-      setTests({})
-      setPickers({})
+      resetChecks()
       setMessage({ tone: 'ok', text: '已保存 AI 设置。', detail: [] })
       // 新手引导卡据此重查完成状态
       window.dispatchEvent(new CustomEvent('strata:settings-saved'))
@@ -860,15 +1014,11 @@ export function AiSettingsGroup() {
     retry()
   }
 
-  const modelOptions = useMemo(() => (draft?.providers ?? []).flatMap((provider) => provider.models.map((model) => ({
-    id: model.id,
-    label: `${provider.label.trim() || provider.id} / ${model.label.trim() || model.model.trim() || model.id}`,
-  }))), [draft])
+  const modelOptions = useMemo(() => usableModelOptions(draft?.providers ?? []), [draft])
 
-  /** 真正可用的模型：服务商启用 + 有密钥（新填或已保存）+ 至少一个模型。新手引导用同一口径。 */
-  const availableModelCount = useMemo(() => (draft?.providers ?? [])
-    .filter((provider) => provider.enabled && (provider.apiKey.trim() !== '' || provider.savedApiKey !== ''))
-    .reduce((total, provider) => total + provider.models.filter((model) => model.model.trim()).length, 0), [draft])
+  /** 当前真正可用于对话/评分/报告的模型：服务商启用 + 有密钥 + 支持流式输出（不要求配置价格或 usage）。 */
+  const availableModelCount = draft ? modelOptions.length : 0
+  const defaultModelIdForSelect = draft ? resolveDefaultModelId(draft.defaultModelId, modelOptions) : null
 
   if (loading) {
     return (
@@ -888,7 +1038,7 @@ export function AiSettingsGroup() {
   }
 
   return (
-    <div className="space-y-5">
+    <fieldset disabled={saving} className="m-0 min-w-0 space-y-5 border-0 p-0">
       <div>
         <h3 className="font-semibold">AI 设置</h3>
         <p className="mt-1 text-sm text-muted-foreground">服务商、模型与预算都在这里配置，保存后立即生效。</p>
@@ -914,7 +1064,7 @@ export function AiSettingsGroup() {
         )}
         {draft.providers.length > 0 && availableModelCount === 0 && (
           <p className="mt-3 text-xs text-muted-foreground">
-            还没有「已保存密钥且导入了模型」的可用模型；下面配好后这里会提示。
+            还没有可用模型；请启用服务商、配置密钥，并导入或添加至少一个勾选「流式输出」的模型。
           </p>
         )}
       </section>
@@ -970,7 +1120,7 @@ export function AiSettingsGroup() {
           <ModelSelect
             label="默认模型"
             models={modelOptions}
-            value={draft.defaultModelId}
+            value={defaultModelIdForSelect}
             onChange={(value) => updateDraft((current) => ({ ...current, defaultModelId: value }))}
           />
           <ModelSelect
@@ -989,7 +1139,11 @@ export function AiSettingsGroup() {
           />
         </div>
         {modelOptions.length === 0 && (
-          <p className="mt-2 text-xs text-muted-foreground">还没有模型，请先在下方服务商里添加或拉取模型。</p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            {draft.providers.some((provider) => provider.models.length > 0)
+              ? '当前没有可用模型：请确认服务商已启用并配置密钥，模型上游名非空且勾选「流式输出」。'
+              : '还没有模型，请先在下方服务商里添加或拉取模型。'}
+          </p>
         )}
       </section>
 
@@ -1102,9 +1256,14 @@ export function AiSettingsGroup() {
                       id={`${provider.key}-id`}
                       value={provider.id}
                       placeholder="如：deepseek"
+                      disabled={provider.savedProviderId !== null}
                       onChange={(event) => patchProvider(provider.key, { id: event.target.value.trim().toLowerCase() })}
                     />
-                    <p className="text-xs text-muted-foreground">小写字母、数字、- 或 _，全局唯一。</p>
+                    <p className="text-xs text-muted-foreground">
+                      {provider.savedProviderId !== null
+                        ? '已保存服务商的标识不可修改（历史会话与密钥都按此标识关联）。'
+                        : '小写字母、数字、- 或 _，全局唯一；保存后不可再修改。'}
+                    </p>
                   </div>
                   <div className="space-y-1.5">
                     <Label>协议</Label>
@@ -1153,7 +1312,7 @@ export function AiSettingsGroup() {
                 />
                 <p className="text-xs text-muted-foreground">
                   {provider.savedApiKey
-                    ? '已保存密钥；直接点「测试连通性 / 拉取模型列表」即可用库内密钥，填写新值会覆盖。'
+                    ? '已保存密钥；连接配置未改动时可直接点「测试连通性 / 拉取模型列表」用库内密钥，填写新值会覆盖。若改了协议或根地址，需重新输入密钥才能测试或拉取新地址。'
                     : '密钥只存在你自己的电脑里（本机 PostgreSQL），不会上传到任何第三方。'}
                 </p>
                 {presetForProvider(provider)?.keyUrl && !provider.savedApiKey && (
@@ -1286,6 +1445,6 @@ export function AiSettingsGroup() {
           <Button disabled={saving || !dirty} onClick={() => void save()}>{saving ? '保存中…' : '保存'}</Button>
         </div>
       </div>
-    </div>
+    </fieldset>
   )
 }

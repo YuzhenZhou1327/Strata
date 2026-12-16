@@ -12,10 +12,11 @@ const preferencesSchema = z.object({
   industries: z.array(z.string()),
   roles: z.array(z.string()),
   locations: z.array(z.string()),
-  salaryMin: z.number().nullable(),
+  // 数据库列为 integer：小数/超出 32 位范围必须在入口返回 400，不能落库时才 500。
+  salaryMin: z.number().int().nonnegative().max(2_147_483_647).nullable(),
   keywordsInclude: z.array(z.string()),
   keywordsExclude: z.array(z.string()),
-  experienceMin: z.number().int().nullable().optional(),
+  experienceMin: z.number().int().nonnegative().max(2_147_483_647).nullable().optional(),
   // M4：个人背景自述；不传则不动该字段（兼容旧客户端全量保存）
   backgroundText: z.string().nullable().optional(),
   updatedAt: z.string(),
@@ -56,7 +57,7 @@ export const preferencesRoute = new Hono()
     const [before] = await db.select().from(preferences).limit(1)
     const [saved] = await db
       .insert(preferences)
-      .values({ ...p, updatedAt: new Date() })
+      .values({ ...p, experienceMin: p.experienceMin ?? null, updatedAt: new Date() })
       .onConflictDoUpdate({
         target: preferences.id,
         set: {
@@ -66,7 +67,8 @@ export const preferencesRoute = new Hono()
           salaryMin: p.salaryMin,
           keywordsInclude: p.keywordsInclude,
           keywordsExclude: p.keywordsExclude,
-          experienceMin: p.experienceMin ?? null,
+          // 旧客户端缺省该字段时不动已保存值；显式 null 才清空，0 年有效。
+          ...(p.experienceMin !== undefined ? { experienceMin: p.experienceMin } : {}),
           ...(p.backgroundText !== undefined ? { backgroundText: p.backgroundText } : {}),
           updatedAt: new Date(),
         },

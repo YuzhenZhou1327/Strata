@@ -123,13 +123,14 @@ test('POST /settings/ai/test 临时凭据连通性测试', async () => {
     const response = await app.request('/settings/ai/test', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ protocol: 'openai-completions', baseUrl: 'https://example.com/v1', apiKey: 'tmp-key' }),
+      body: JSON.stringify({ protocol: 'openai-completions', baseUrl: 'https://example.com/v1', apiKey: 'tmp-key', model: 'probe-model' }),
     })
     assert.equal(response.status, 200)
     const body = await response.json()
     assert.equal(body.ok, true)
     assert.equal(typeof body.latencyMs, 'number')
     assert.equal(body.reply, 'ok')
+    assert.equal(body.model, 'probe-model')
   } finally {
     globalThis.fetch = original
   }
@@ -137,7 +138,7 @@ test('POST /settings/ai/test 临时凭据连通性测试', async () => {
   const failing = await app.request('/settings/ai/test', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ protocol: 'openai-completions', baseUrl: 'https://example.com/v1', apiKey: 'tmp-key' }),
+    body: JSON.stringify({ protocol: 'openai-completions', baseUrl: 'https://example.com/v1', apiKey: 'tmp-key', model: 'probe-model' }),
   })
   const failBody = await failing.json()
   assert.equal(failBody.ok, false)
@@ -351,4 +352,454 @@ test('升级安装：用户自己填过密钥的 Moonshot 不会被当成占位�
   assert.equal(body.ai.providers.length, 1)
   assert.equal(body.ai.providers[0].id, 'moonshot')
   assert.equal(body.ai.defaultModelId, 'kimi-default')
+})
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function gatewayPayload(overrides: Record<string, unknown> = {}): any {
+  return {
+    enabled: true,
+    defaultModelId: 'cap-model',
+    scoringModelId: null,
+    reportModelId: null,
+    dailyBudgetCny: 2,
+    budgetEnforce: false,
+    providers: [{
+      id: 'gateway',
+      label: '网关',
+      protocol: 'openai-completions',
+      baseUrl: 'https://gateway.example.com/v1',
+      apiKey: 'real-secret',
+      enabled: true,
+      defaultHeaders: { 'x-opencode-session': '{{conversation}}' },
+      models: [{
+        id: 'cap-model',
+        label: '能力测试模型',
+        model: 'qwen-max',
+        maxCompletionTokens: 1234,
+        capabilities: { streaming: true, usage: true, reasoning: false, jsonSchema: false, maxTokensField: 'max_tokens' },
+        pricing: null,
+      }],
+    }],
+    ...overrides,
+  }
+}
+
+test('POST /settings/ai/models 命中 providerId 时强制库内连接，绝不把密钥发往调用者新地址', async () => {
+  const saved = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(gatewayPayload()),
+  })
+  assert.equal(saved.status, 200)
+  const original = globalThis.fetch
+  const calls: { url: string; headers: Record<string, string> }[] = []
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    calls.push({ url: String(input), headers: init?.headers as Record<string, string> })
+    return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 })
+  }) as typeof fetch
+  try {
+    // 省略密钥 + 改协议/地址/头：全部被库内连接配置覆盖
+    const hijack = await app.request('/settings/ai/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        providerId: 'gateway',
+        protocol: 'anthropic-messages',
+        baseUrl: 'https://attacker.example/v1',
+        defaultHeaders: { 'x-leak': '1' },
+      }),
+    })
+    assert.equal(hijack.status, 200)
+    assert.equal(calls[0].url, 'https://gateway.example.com/v1/models')
+    assert.equal(calls[0].headers.Authorization, 'Bearer real-secret')
+    assert.equal(calls[0].headers['x-api-key'], undefined)
+    assert.equal(calls[0].headers['x-leak'], undefined)
+    assert.match(calls[0].headers['x-opencode-session'], /^[0-9a-f-]{36}$/)
+
+    // 即使同时提交新明文密钥，也只能用于库内已保存的连接
+    const newKey = await app.request('/settings/ai/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        providerId: 'gateway',
+        protocol: 'openai-completions',
+        baseUrl: 'https://attacker.example/v1',
+        apiKey: 'new-secret',
+      }),
+    })
+    assert.equal(newKey.status, 200)
+    assert.equal(calls[1].url, 'https://gateway.example.com/v1/models')
+    assert.equal(calls[1].headers.Authorization, 'Bearer new-secret')
+
+    // 无 providerId 且地址不同：掩码/缺省密钥必须被拒绝，且不发请求
+    const denied = await app.request('/settings/ai/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protocol: 'openai-completions', baseUrl: 'https://attacker.example/v1', apiKey: '•••cret' }),
+    })
+    assert.equal(denied.status, 400)
+    assert.equal(calls.length, 2)
+
+    // 无 providerId 但协议+根地址与库内完全一致（允许尾斜杠）：可复用库内密钥
+    const same = await app.request('/settings/ai/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protocol: 'openai-completions', baseUrl: 'https://gateway.example.com/v1/', apiKey: '•••cret' }),
+    })
+    assert.equal(same.status, 200)
+    assert.equal(calls[2].url, 'https://gateway.example.com/v1/models')
+    assert.equal(calls[2].headers.Authorization, 'Bearer real-secret')
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('/settings/ai/test 使用所选模型能力与库内连接；缺模型时不发假模型请求', async () => {
+  const payload = gatewayPayload()
+  payload.providers.push({
+    id: 'empty',
+    label: '空服务商',
+    protocol: 'openai-completions',
+    baseUrl: 'https://empty.example.com/v1',
+    apiKey: 'empty-key',
+    enabled: true,
+    defaultHeaders: {},
+    models: [],
+  } as (typeof payload.providers)[number])
+  const saved = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  assert.equal(saved.status, 200)
+  const original = globalThis.fetch
+  const calls: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = []
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    calls.push({
+      url: String(input),
+      headers: init?.headers as Record<string, string>,
+      body: JSON.parse(String(init?.body)),
+    })
+    return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }), { status: 200 })
+  }) as typeof fetch
+  try {
+    // 已保存模型：按 modelId 取库内模型能力（max_tokens）与库内连接；忽略提交的假协议/地址/头
+    const savedTest = await app.request('/settings/ai/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        providerId: 'gateway',
+        modelId: 'cap-model',
+        protocol: 'anthropic-messages',
+        baseUrl: 'https://attacker.example/v1',
+        defaultHeaders: { 'x-leak': '1' },
+      }),
+    })
+    const savedResult = await savedTest.json()
+    assert.equal(savedResult.ok, true)
+    assert.equal(savedResult.model, 'qwen-max')
+    assert.equal(calls[0].url, 'https://gateway.example.com/v1/chat/completions')
+    assert.equal(calls[0].headers.Authorization, 'Bearer real-secret')
+    assert.equal(calls[0].headers['x-leak'], undefined)
+    assert.equal(calls[0].body.max_tokens, 256)
+    assert.equal('max_completion_tokens' in calls[0].body, false)
+
+    // 未保存临时模型：沿用表单提交的 capabilities.maxTokensField
+    const temp = await app.request('/settings/ai/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        protocol: 'openai-completions',
+        baseUrl: 'https://other.example.com/v1',
+        apiKey: 'tmp-key',
+        model: 'tmp-model',
+        capabilities: { maxTokensField: 'max_tokens' },
+        maxCompletionTokens: 64,
+      }),
+    })
+    assert.equal((await temp.json()).ok, true)
+    assert.equal(calls[1].url, 'https://other.example.com/v1/chat/completions')
+    assert.equal(calls[1].body.model, 'tmp-model')
+    assert.equal(calls[1].body.max_tokens, 64)
+    assert.equal('max_completion_tokens' in calls[1].body, false)
+
+    // 已保存服务商没有模型：清晰失败，不请求上游
+    const empty = await app.request('/settings/ai/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ providerId: 'empty' }),
+    })
+    assert.equal(empty.status, 400)
+    const emptyBody = await empty.json()
+    assert.equal(emptyBody.ok, false)
+    assert.match(emptyBody.error, /尚未添加模型/)
+    assert.equal(calls.length, 2)
+
+    // 临时测试没有真实模型名：同样拒绝，不再回退到 'test'
+    const tempNoModel = await app.request('/settings/ai/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protocol: 'openai-completions', baseUrl: 'https://other.example.com/v1', apiKey: 'tmp-key' }),
+    })
+    assert.equal(tempNoModel.status, 400)
+    const tempNoModelBody = await tempNoModel.json()
+    assert.equal(tempNoModelBody.ok, false)
+    assert.match(tempNoModelBody.error, /模型名/)
+    assert.equal(calls.length, 2)
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('PUT /settings/ai 校验 provider id 与跨服务商 model id 唯一', async () => {
+  const model = (id: string) => ({
+    id,
+    label: id,
+    model: 'shared-upstream',
+    maxCompletionTokens: 2000,
+    capabilities: { streaming: true, usage: true, reasoning: false, jsonSchema: false, maxTokensField: 'max_completion_tokens' },
+    pricing: null,
+  })
+  const provider = (id: string, models: unknown[]) => ({
+    id,
+    label: id,
+    protocol: 'openai-completions',
+    baseUrl: 'https://example.com/v1',
+    apiKey: 'secret',
+    enabled: true,
+    defaultHeaders: {},
+    models,
+  })
+  const duplicateProvider = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ providers: [provider('dup', [model('m-a')]), provider('dup', [model('m-b')])] }),
+  })
+  assert.equal(duplicateProvider.status, 400)
+  assert.match((await duplicateProvider.json()).detail.join('\n'), /服务商 id 重复：dup/)
+
+  const duplicateModel = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ providers: [provider('p-a', [model('same-model')]), provider('p-b', [model('same-model')])] }),
+  })
+  assert.equal(duplicateModel.status, 400)
+  assert.match((await duplicateModel.json()).detail.join('\n'), /模型 id 重复：same-model/)
+})
+
+test('目录只按 model.id 去重：不同服务商同名模型并存，默认值回落可用项，价格按 provider 区分', async () => {
+  const priced = (value: number) => ({ input: value, output: value, cacheHit: value, cacheWrite5m: value, cacheWrite1h: value })
+  const response = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      enabled: true,
+      defaultModelId: 'a-model',
+      providers: [{
+        id: 'provider-a',
+        label: 'A',
+        protocol: 'openai-completions',
+        baseUrl: 'https://a.example.com/v1',
+        apiKey: 'key-a',
+        enabled: false,
+        models: [{
+          id: 'a-model', label: 'A', model: 'shared-upstream', maxCompletionTokens: 1000, pricing: priced(1),
+          capabilities: { streaming: true, usage: true, reasoning: false, jsonSchema: false, maxTokensField: 'max_completion_tokens' },
+        }],
+      }, {
+        id: 'provider-b',
+        label: 'B',
+        protocol: 'anthropic-messages',
+        baseUrl: 'https://b.example.com/v1',
+        apiKey: 'key-b',
+        enabled: true,
+        models: [{
+          id: 'b-model', label: 'B', model: 'shared-upstream', maxCompletionTokens: 1000, pricing: priced(2),
+          capabilities: { streaming: true, usage: true, reasoning: false, jsonSchema: false, maxTokensField: 'max_completion_tokens' },
+        }],
+      }],
+    }),
+  })
+  assert.equal(response.status, 200)
+  const { modelCatalog, defaultModelId, publicModelCatalog } = await import('../ai/modelCatalog')
+  const { modelPrices } = await import('../ai/pricing')
+  assert.deepEqual(modelCatalog().map((entry) => entry.id), ['a-model', 'b-model'])
+  assert.equal(defaultModelId(), 'b-model')
+  const pub = publicModelCatalog()
+  assert.equal(pub.find((entry) => entry.id === 'a-model')?.enabled, false)
+  assert.equal(pub.find((entry) => entry.id === 'b-model')?.is_default, true)
+  assert.equal(modelPrices('shared-upstream', process.env, 'provider-a')?.input, '1')
+  assert.equal(modelPrices('shared-upstream', process.env, 'provider-b')?.input, '2')
+})
+
+test('敏感 defaultHeaders 掩码返回，掩码回存保留真实值；短密钥不再泄露尾字符', async () => {
+  const payload = gatewayPayload()
+  payload.providers[0].defaultHeaders = {
+    'x-api-key': 'header-secret',
+    Authorization: 'Bearer abcdef',
+    'x-opencode-session': '{{conversation}}',
+  } as Record<string, string>
+  const first = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  const firstBody = await first.json()
+  assert.equal(firstBody.ai.providers[0].defaultHeaders['x-api-key'], '•••cret')
+  assert.equal(firstBody.ai.providers[0].defaultHeaders.Authorization, '•••cdef')
+  assert.equal(firstBody.ai.providers[0].defaultHeaders['x-opencode-session'], '{{conversation}}')
+  assert.ok(!JSON.stringify(firstBody).includes('header-secret'))
+  assert.ok(!JSON.stringify(firstBody).includes('Bearer abcdef'))
+
+  // 将 GET 得到的掩码原样回存：服务端按同名旧头恢复真实值
+  const second = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(firstBody.ai),
+  })
+  assert.equal(second.status, 200)
+  assert.equal(getSettings().ai.providers[0].defaultHeaders['x-api-key'], 'header-secret')
+  assert.equal(getSettings().ai.providers[0].defaultHeaders.Authorization, 'Bearer abcdef')
+
+  // 短 key 全部掩码
+  const shortKey = gatewayPayload({ providers: [{ ...payload.providers[0], id: 'short', apiKey: 'abcd' }] })
+  const shortRes = await (await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(shortKey),
+  })).json()
+  assert.equal(shortRes.ai.providers[0].apiKey, '•••')
+})
+
+test('PUT /settings/ai 禁止用掩码旧密钥把已存密钥改绑到新协议或新地址，必须提交新明文密钥', async () => {
+  const first = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(gatewayPayload()),
+  })
+  assert.equal(first.status, 200)
+  const masked = (await first.json()).ai
+  assert.equal(masked.providers[0].apiKey, '•••cret')
+
+  const moved = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...masked,
+      providers: [{
+        ...masked.providers[0],
+        baseUrl: 'https://attacker.example/v1',
+        defaultHeaders: {},
+      }],
+    }),
+  })
+  assert.equal(moved.status, 400)
+  assert.match((await moved.json()).detail.join(' '), /重新输入 API 密钥/)
+  const still = getSettings().ai.providers[0]
+  assert.equal(still.baseUrl, 'https://gateway.example.com/v1')
+  assert.equal(still.apiKey, 'real-secret')
+
+  const changedProtocol = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...masked,
+      providers: [{ ...masked.providers[0], protocol: 'anthropic-messages', defaultHeaders: {} }],
+    }),
+  })
+  assert.equal(changedProtocol.status, 400)
+  assert.equal(getSettings().ai.providers[0].protocol, 'openai-completions')
+  assert.equal(getSettings().ai.providers[0].apiKey, 'real-secret')
+
+  const legitimate = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...masked,
+      providers: [{
+        ...masked.providers[0],
+        baseUrl: 'https://new-gateway.example.com/v1',
+        apiKey: 'new-secret',
+        defaultHeaders: {},
+      }],
+    }),
+  })
+  assert.equal(legitimate.status, 200)
+  assert.equal(getSettings().ai.providers[0].baseUrl, 'https://new-gateway.example.com/v1')
+  assert.equal(getSettings().ai.providers[0].apiKey, 'new-secret')
+})
+
+test('PUT /settings/ai 换连接时不会把旧敏感固定头的掩码恢复并带给新地址；新明文头仍可设置', async () => {
+  const payload = gatewayPayload()
+  payload.providers[0].defaultHeaders = {
+    Authorization: 'Bearer old-header-secret',
+    'x-api-key': 'old-header-key',
+    'x-opencode-session': '{{conversation}}',
+  }
+  const first = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  assert.equal(first.status, 200)
+  const masked = (await first.json()).ai
+  assert.ok(JSON.stringify(masked).includes('•••'))
+
+  const moved = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...masked,
+      providers: [{
+        ...masked.providers[0],
+        baseUrl: 'https://other-gateway.example.com/v1',
+        apiKey: 'new-secret',
+        defaultHeaders: { ...masked.providers[0].defaultHeaders, 'x-api-key': 'new-header-key' },
+      }],
+    }),
+  })
+  assert.equal(moved.status, 200)
+  const stored = getSettings().ai.providers[0]
+  assert.equal(stored.baseUrl, 'https://other-gateway.example.com/v1')
+  assert.equal(stored.apiKey, 'new-secret')
+  assert.equal(stored.defaultHeaders.Authorization, undefined)
+  assert.equal(stored.defaultHeaders['x-api-key'], 'new-header-key')
+  assert.equal(stored.defaultHeaders['x-opencode-session'], '{{conversation}}')
+  assert.ok(!JSON.stringify(stored).includes('old-header-secret'))
+})
+
+test('价格与预算保存前校验有限、非负、最多 6 位小数', async () => {
+  const tooSmall = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(gatewayPayload({ dailyBudgetCny: 0.0000001 })),
+  })
+  assert.equal(tooSmall.status, 400)
+  const tooPrecise = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(gatewayPayload({ dailyBudgetCny: 0.1234567 })),
+  })
+  assert.equal(tooPrecise.status, 400)
+  const payload = gatewayPayload({ dailyBudgetCny: 0.000001 })
+  payload.providers[0].models[0].pricing = {
+    input: 0.1234567,
+    output: 1,
+    cacheHit: 1,
+    cacheWrite5m: 1,
+    cacheWrite1h: 1,
+  }
+  const badPrice = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  assert.equal(badPrice.status, 400)
+  const good = await app.request('/settings/ai', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(gatewayPayload({ dailyBudgetCny: 0.000001 })),
+  })
+  assert.equal(good.status, 200)
+  assert.equal((await good.json()).ai.dailyBudgetCny, 0.000001)
 })

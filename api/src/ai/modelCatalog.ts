@@ -41,36 +41,51 @@ function entryFrom(provider: ProviderSetting, model: ModelSetting): ChatModelCat
 export function modelCatalog(): ChatModelCatalogEntry[] {
   const out: ChatModelCatalogEntry[] = []
   const seenIds = new Set<string>()
-  const seenModels = new Set<string>()
   for (const provider of getSettings().ai.providers) {
     for (const model of provider.models) {
-      if (seenIds.has(model.id) || seenModels.has(model.model)) continue
+      // 只按全局唯一的 model.id 去重：不同服务商可以提供同名上游模型（价格/协议可能不同）。
+      if (seenIds.has(model.id)) continue
       seenIds.add(model.id)
-      seenModels.add(model.model)
       out.push(entryFrom(provider, model))
     }
   }
   return out
 }
 
-export function defaultModelId(): string | null {
-  const settings = getSettings().ai
+/** 该目录条目当前是否可用于指定用途（不抛错，供默认选择/展示使用）。 */
+export function isCatalogEntryUsable(entry: ChatModelCatalogEntry, purpose: 'chat' | 'task' = 'chat'): boolean {
+  if (!entry.enabled || !entry.apiKey) return false
+  return purpose === 'task' || entry.capabilities.streaming
+}
+
+/** 按偏好 id → 首个可用条目的顺序选择；不会返回已禁用/无密钥/不支持流式对话的条目。 */
+export function resolveModelEntry(
+  preferredId: string | null | undefined,
+  purpose: 'chat' | 'task' = 'chat',
+): ChatModelCatalogEntry | null {
   const catalog = modelCatalog()
-  if (settings.defaultModelId && catalog.some((entry) => entry.id === settings.defaultModelId)) {
-    return settings.defaultModelId
-  }
-  return catalog[0]?.id ?? null
+  const preferred = preferredId ? catalog.find((entry) => entry.id === preferredId) : undefined
+  if (preferred && isCatalogEntryUsable(preferred, purpose)) return preferred
+  return catalog.find((entry) => isCatalogEntryUsable(entry, purpose)) ?? null
+}
+
+export function defaultModelId(): string | null {
+  return resolveModelEntry(getSettings().ai.defaultModelId, 'chat')?.id ?? null
 }
 
 export function catalogEntry(id: string | null | undefined): ChatModelCatalogEntry | null {
   const catalog = modelCatalog()
   if (!catalog.length) return null
-  if (!id) return catalog.find((entry) => entry.id === defaultModelId()) ?? catalog[0]
+  if (!id) return resolveModelEntry(getSettings().ai.defaultModelId, 'chat')
   return catalog.find((entry) => entry.id === id) ?? null
 }
 
-export function catalogEntryByModel(model: string): ChatModelCatalogEntry | null {
-  return modelCatalog().find((entry) => entry.model === model) ?? null
+export function catalogEntryByModel(model: string, provider?: string): ChatModelCatalogEntry | null {
+  const catalog = modelCatalog()
+  if (provider) return catalog.find((entry) => entry.provider === provider && entry.model === model) ?? null
+  return catalog.find((entry) => entry.model === model && isCatalogEntryUsable(entry, 'task'))
+    ?? catalog.find((entry) => entry.model === model)
+    ?? null
 }
 
 /** 旧会话解析：按落库的 provider+model 找目录；moonshot 旧模型合成 legacy 条目（沿用原 baseUrl/密钥）。 */
@@ -99,13 +114,13 @@ export function catalogEntryForConversation(provider: string, model: string): Ch
 }
 
 /**
- * 使用前校验。purpose='chat' 要求流式与 usage 能力（对话是流式出口）；
+ * 使用前校验。purpose='chat' 只要求流式能力（usage 可选：缺失时不请求 usage 并走保守计费）；
  * 'task'（评分/报告）非流式调用，只要求启用与凭据。价格不再作为使用门槛（缺失走保守计费）。
  */
 export function assertCatalogEntryUsable(entry: ChatModelCatalogEntry, purpose: 'chat' | 'task' = 'chat'): void {
   if (!entry.enabled) throw new Error('MODEL_DISABLED')
   if (!entry.apiKey) throw new Error('MODEL_NOT_CONFIGURED')
-  if (purpose === 'chat' && (!entry.capabilities.streaming || !entry.capabilities.usage)) {
+  if (purpose === 'chat' && !entry.capabilities.streaming) {
     throw new Error('MODEL_CAPABILITY_UNSUPPORTED')
   }
 }
@@ -114,7 +129,7 @@ export function publicModelCatalog() {
   const defId = defaultModelId()
   return modelCatalog().map((entry) => {
     const configured = Boolean(entry.apiKey)
-    const supported = entry.capabilities.streaming && entry.capabilities.usage
+    const supported = entry.capabilities.streaming
     return {
       id: entry.id,
       label: entry.label,
@@ -130,9 +145,9 @@ export function publicModelCatalog() {
       disabledReason: !entry.enabled
         ? '模型已禁用'
         : !supported
-          ? '不支持当前流式或 usage 能力'
+          ? '不支持流式对话（当前版本要求流式输出）'
           : !configured
-            ? '服务器尚未配置凭据'
+            ? '尚未配置 API 密钥'
             : null,
     }
   })

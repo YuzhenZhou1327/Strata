@@ -27,6 +27,7 @@ const ingestJobSchema = z.object({
   sourceUrl: z.string().min(1),
   description: z.string().default(''),
   postedAt: z.string().nullable().optional(),
+  minExperienceYears: z.number().int().min(0).max(40).nullable().optional(),
 })
 
 const ingestSchema = z.object({
@@ -177,6 +178,7 @@ export const jobsRoute = new Hono()
           salaryMin: j.salaryMin ?? null,
           salaryMax: j.salaryMax ?? null,
           postedAt: j.postedAt ? clean(j.postedAt) : null,
+          minExperienceYears: j.minExperienceYears ?? null,
           dedupKey: createHash('md5').update(clean(j.source) + clean(j.sourceUrl)).digest('hex'),
         }))
         .filter((v) => {

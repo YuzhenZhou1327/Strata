@@ -200,7 +200,7 @@ Demo 使用模拟回复。本地运行或桌面版中，在设置栏完成三步
 
 ## 快速体验
 
-**推荐方式：使用桌面版。** 从 [Releases](https://github.com/YuzhenZhou1327/Strata/releases) 下载 Windows 安装包（`Strata-Setup-<版本>.exe`）或 macOS 安装包（`Strata-<版本>-arm64.dmg`，Apple Silicon），安装后双击即可使用：数据库、本地服务与岗位采集都随应用启动，**无需安装 Docker、Node.js 或 Python，也无需配置环境变量**。没有现成安装包时，可按[构建桌面安装包](#构建桌面安装包)自行打包。
+**推荐方式：使用桌面版。** 当前安装包发布在 [YuzhenZhou1327/Strata 的 Releases](https://github.com/YuzhenZhou1327/Strata/releases)（fork；合入上游后以上游仓库实际 Release 为准），下载 Windows 安装包（`Strata-Setup-<版本>.exe`）或 macOS 安装包（`Strata-<版本>-arm64.dmg`，Apple Silicon；示例版本 `v0.5.1`，实际以最新 Release 为准），安装后双击即可使用：数据库、本地服务与岗位采集都随应用启动，**无需安装 Docker、Node.js 或 Python，也无需配置环境变量**。没有现成安装包时，可按[构建桌面安装包](#构建桌面安装包)自行打包。
 
 如果只想在浏览器里试用 Demo，下载并解压源码，打开仓库根目录（包含 `package.json`），在这里打开终端。以下两种启动方式任选一种。
 
@@ -245,8 +245,25 @@ pnpm dev:web     # 终端 3：启动 Web 开发服务器
 
 连接串等开发配置取自根目录 `.env`（参考 `.env.example` 复制）。岗位采集器是独立 Python 服务，开发时在 `collector/` 目录用 `uv run --with-requirements requirements.txt python service_main.py` 启动（设置 `API_BASE=http://127.0.0.1:3001`）。
 
-- **数据保存**　数据库与附件都在 `.dev-data/`（已被 git 忽略），删除即重置，请自行备份。
-- **桌面应用**　数据保存在系统用户目录：Windows 为 `%APPDATA%\strata-desktop\`（`db\` 数据库、`uploads\` 附件、`logs\` 日志，`db-credentials.json` 为本地数据库凭据）；macOS 为 `~/Library/Application Support/strata-desktop/`。安装目录零写入，升级或卸载不会删除这些数据；备份或迁移时整份复制该目录即可。
+- **数据保存**　数据库与附件都在 `.dev-data/`（已被 git 忽略），删除即重置；备份前先停止 `pnpm dev:db`，再整目录复制 `.dev-data/`。
+- **桌面应用**　数据保存在系统用户目录：Windows 为 `%APPDATA%\strata-desktop\`（`db\` 为 PostgreSQL 数据目录、`uploads\` 附件、`logs\` 日志、`db-credentials.json` 为本地数据库凭据）；macOS 为 `~/Library/Application Support/strata-desktop/`。安装目录零写入，升级或卸载不会删除这些数据。备份/恢复前必须先完全退出应用，再整份复制该用户数据目录，详见[备份与恢复（桌面版）](#备份与恢复桌面版)。
+
+### 备份与恢复（桌面版）
+
+桌面版数据默认位于以下用户数据目录，**不在安装目录里**：
+
+- Windows：`%APPDATA%\strata-desktop\`
+- macOS：`~/Library/Application Support/strata-desktop/`
+
+目录中的 `db\`（macOS 为 `db/`）是内嵌 PostgreSQL 的整份数据目录，`uploads/` 是附件，`db-credentials.json` 保存本地数据库密码。**`db` 与 `db-credentials.json` 必须成对备份和恢复**：单独恢复数据目录而换掉/丢掉凭据文件，API 会用新生成的随机密码连接原有数据库，导致无法连接；二者都完整时才能直接恢复。不要把数据库或备份放进安装目录（升级/卸载可能清理安装目录），也不要在 Strata 仍在运行时热拷贝 `db/`，运行中的 PostgreSQL 数据文件可能处于不一致状态。
+
+**手动冷备份 / 恢复 / 迁移（Windows 与 macOS 通用）**
+
+1. **完全退出 Strata**：关闭窗口并等待退出完成；必要时在 Windows 任务管理器或 macOS 活动监视器中确认没有 `Strata`、`postgres`、`strata-collector` 进程残留。不要在有进程运行时直接复制。
+2. **整目录复制**：把整个 `strata-desktop` 用户数据目录复制到安全位置（例如带日期的备份文件夹/加密盘），保留 `db`、`uploads`、`db-credentials.json` 的相对位置；`logs` 可选，不带不影响恢复。
+3. **恢复或迁移到新机器**：确认 Strata 已完全退出，先把现有用户数据目录改名留档，再把备份目录中的内容整体放回上述默认用户数据目录（保持 `db` 与 `db-credentials.json` 配对；若曾改过数据保存位置，放回对应位置）。之后启动 Strata，应用会自动执行数据库迁移。迁移到另一台电脑时备份里仍含本地数据库凭据，请妥善保管，勿上传公开位置。
+
+**可选脚本 `db/backup.sh`**（macOS / Linux 终端或 Windows Git Bash）：先完全退出 Strata，再在仓库根目录执行 `bash db/backup.sh`。脚本会检测 Strata / PostgreSQL / 采集服务是否仍在运行（仍在运行则拒绝备份），然后把整个用户数据目录冷拷贝到 `~/strata-backups/strata-desktop-<时间戳>/`，并校验 `db/PG_VERSION` 与 `db-credentials.json` 均存在。可用 `STRATA_BACKUP_DIR` 指定备份输出根目录、`STRATA_DATA_DIR` 指定数据目录；脚本只做备份，恢复按上面的手动步骤整目录放回。开发数据 `.dev-data/` 请在停止 `pnpm dev:db` 后手动整目录备份。
 
 ### 本地检查
 
@@ -277,11 +294,11 @@ pnpm dist:desktop     # electron-builder 产出安装包
 - **发布**（`.github/workflows/desktop-release.yml`）：推送 `v*` tag 时触发，同时构建 Windows 与 macOS 安装包，并在最后创建（或更新）该 tag 的 **草稿 Release** 且自动生成变更说明。安装包版本号自动取自 tag（去掉前缀 `v`），无需手改版本号：
 
   ```bash
-  git tag v0.5.0
-  git push fork v0.5.0
+  git tag v0.5.1          # 示例：按要发布的版本替换；版本号取自 tag（去掉前缀 v）
+  git push fork v0.5.1
   ```
 
-  等 Actions 跑完后到 Releases 检查草稿里的安装包，确认无误后点击 Publish release 正式发布。也可在 Actions 页面选择该工作流手动运行（Branch/Tag 必须选对应的 `v*` tag）；如果该 tag 的 Release 已存在，重跑会把新产物覆盖上传。
+  当前发布目标为 fork `YuzhenZhou1327/Strata`（与上面 `git push fork` 对应；合入上游后改用对应仓库与远端）。等 Actions 跑完后到该仓库的 Releases 检查草稿里的安装包，确认无误后点击 Publish release 正式发布。也可在 Actions 页面选择该工作流手动运行（Branch/Tag 必须选对应的 `v*` tag）；如果该 tag 的 Release 已存在，重跑会把新产物覆盖上传。工作流会用 tag 自动同步安装包与 `package.json` 版本，无需手改版本号。
 
 - 产物：
   - Windows x64：`Strata-Setup-<版本>.exe`（`windows-latest`）

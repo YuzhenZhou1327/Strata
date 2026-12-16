@@ -5,10 +5,10 @@ import sys
 
 import httpx
 
-from .cities import cities_from_locations, city_name
+from .cities import city_name, select_search_cities
 from .config import load_config, validate_config
 from .ingest import fetch_existing_job_urls, fetch_preferences, ingest_jobs
-from .match import match, normalize_prefs, screen
+from .match import match, normalize_prefs, screen, structured_min_years
 from .ratelimit import DetailBudget, RateLimitedError, RateLimiter
 from .report import print_report
 from .sources.liepin import fetch_detail, search_keyword
@@ -53,6 +53,8 @@ def to_ingest_payload(job: dict) -> dict:
         "sourceUrl": job["source_url"],
         "description": job["description"],
         "postedAt": job["posted_at"],
+        # API 用同一份结构化最低经验做列表过滤/重算经验分；NULL 时 API 回退解析 JD。
+        "minExperienceYears": structured_min_years(job),
     }
 
 
@@ -75,11 +77,9 @@ def run_collection(config: dict | None = None) -> dict:
     prefs = normalize_prefs(prefs_raw or {})
     keywords, keyword_fallback = build_search_keywords(prefs)
     # 搜索城市以偏好里的「目标城市」为准；偏好里没有可搜索的城市时才用采集配置兜底。
-    pref_cities, unmapped_locations = cities_from_locations(prefs["locations"])
-    if pref_cities:
-        search_cities, city_source = pref_cities, "preferences"
-    else:
-        search_cities, city_source = list(liepin_cfg["cities"]), "config"
+    search_cities, unmapped_locations, city_source = select_search_cities(
+        prefs["locations"], liepin_cfg["cities"]
+    )
     log.info(
         "本轮搜索：关键词=%s（%s），城市=%s（%s）%s",
         keywords,

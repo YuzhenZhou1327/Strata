@@ -215,3 +215,38 @@ test('修改全局默认配置后旧会话仍使用创建时模型', async () =>
   const latest = await createConversation()
   assert.equal(latest.model, 'fake-other')
 })
+
+test('streaming=true 且 usage=false 的模型可对话：不请求 usage 字段，结算走保守预留', async () => {
+  configureCatalog()
+  const catalog = JSON.parse(process.env.AI_CHAT_MODEL_CATALOG_JSON!)
+  catalog[0].capabilities.usage = false
+  process.env.AI_CHAT_MODEL_CATALOG_JSON = JSON.stringify(catalog)
+
+  const app = new Hono().route('/api/ai', aiRoute)
+  const config = await (await app.request('/api/ai/config')).json()
+  const item = config.catalog.find((entry: { id: string }) => entry.id === 'fake-other')
+  assert.equal(item.enabled, true)
+  assert.equal(item.disabledReason, null)
+
+  const conversation = await createConversation('fake-other')
+  let requestBody: Record<string, unknown> = {}
+  globalThis.fetch = async (_input, init) => {
+    requestBody = JSON.parse(String(init?.body))
+    // 即使网关无视 usage=false 仍附带 usage chunk，也不得按其结算
+    return fakeSse()
+  }
+  const result = await createChatStream({
+    conversationId: conversation.id,
+    content: 'usage=false 对话',
+    clientRequestId: 'catalog-no-usage-stream',
+    contextSelection: EMPTY_SELECTION,
+  })
+  const text = await consume(result.stream!)
+  assert.match(text, /虚构回答/)
+  assert.equal(requestBody.stream, true)
+  assert.equal('stream_options' in requestBody, false)
+  const [usage] = await db.select().from(schema.modelUsageRequests)
+  assert.equal(usage.model, 'fake-other')
+  assert.equal(usage.status, 'conservative')
+  assert.equal(usage.actualAmount, usage.reservedAmount)
+})

@@ -99,6 +99,13 @@
       "when": 1797200000000,
       "tag": "0013_embedded_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797300000000,
+      "tag": "0014_jobs_min_experience",
+      "breakpoints": true
     }
   ]
 }

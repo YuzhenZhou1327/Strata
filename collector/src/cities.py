@@ -47,3 +47,35 @@ def cities_from_locations(locations: list[str]) -> tuple[list[str], list[str]]:
 def city_name(code: str) -> str:
     """城市码 → 展示名；未收录的码原样返回，方便用户对照采集配置。"""
     return CITY_NAMES.get(code, code)
+
+
+def canonical_location(location: str) -> str:
+    """把已知数字城市码还原成城市名；其他输入去首尾空白后原样返回。"""
+    value = str(location).strip() if location is not None else ""
+    return CITY_NAMES.get(value, value)
+
+
+def select_search_cities(locations: list[str], fallback_cities: list[str]) -> tuple[list[str], list[str], str]:
+    """决定本轮搜索城市。
+
+    返回 (搜索城市码, 未映射偏好城市, citySource)：
+    - 偏好全部可映射（「远程」不算未映射）：只用偏好的城市码，不静默加搜配置城市；
+    - 偏好含未收录城市：偏好映射城市码 ∪ 配置备用城市码（去重保序），
+      让设置页里手动补的城市码在混合城市场景也生效；
+    - 偏好没有可映射城市（空或只有「远程」）：只用配置备用城市码。
+    """
+    pref_codes, unmapped = cities_from_locations(locations)
+    fallback: list[str] = []
+    for raw in fallback_cities:
+        code = str(raw or "").strip()
+        if code and code not in fallback:
+            fallback.append(code)
+    if unmapped:
+        merged = list(pref_codes)
+        for code in fallback:
+            if code not in merged:
+                merged.append(code)
+        return merged, unmapped, ("preferences" if pref_codes else "config")
+    if pref_codes:
+        return pref_codes, unmapped, "preferences"
+    return fallback, unmapped, "config"

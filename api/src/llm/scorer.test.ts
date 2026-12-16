@@ -9,6 +9,7 @@ testUrl.pathname = '/strata_m5_test'
 process.env.DATABASE_URL = testUrl.toString()
 process.env.MOONSHOT_API_KEY = 'fake-key'
 process.env.MOONSHOT_MODEL = 'fake-scoring'
+process.env.AI_CHAT_ENABLED = 'true'
 process.env.AI_BUDGET_ENFORCE = 'true'
 for (const name of ['INPUT', 'OUTPUT', 'CACHE_HIT', 'CACHE_WRITE_5M', 'CACHE_WRITE_1H']) {
   process.env[`AI_PRICE_FAKE_SCORING_${name}_CNY_PER_MTOK`] = '1'
@@ -131,4 +132,32 @@ test('近同时评分第二次为 busy，上游不翻倍，异常后 running 正
   globalThis.fetch = async () => { throw new Error('fake upstream failure') }
   await runScoring(PREFS, { jobIds: [JOB_ID] })
   assert.equal(scoreRunState().running, false)
+})
+
+test('AI 开关关闭时评分与批量评分直接跳过：不请求、不预留、不扣预算', async () => {
+  process.env.AI_CHAT_ENABLED = 'false'
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    throw new Error('AI 关闭后不应发起网络请求')
+  }
+  try {
+    const single = await scoreJobWithLLM(JOB, PREFS)
+    assert.equal(single.result, null)
+    assert.equal(single.error, 'FEATURE_DISABLED')
+    const sync = await runScoring(PREFS, { jobIds: [JOB_ID] })
+    assert.equal(sync.error, 'FEATURE_DISABLED')
+    assert.equal(sync.started, 0)
+    assert.equal(sync.mode, 'sync')
+    const asyncRun = await runScoring(PREFS, { jobIds: [JOB_ID], async: true })
+    assert.equal(asyncRun.error, 'FEATURE_DISABLED')
+    assert.equal(asyncRun.started, 0)
+    assert.equal(asyncRun.mode, 'async')
+    assert.equal(calls, 0)
+    assert.equal((await db.select().from(schema.modelUsageRequests)).length, 0)
+    assert.equal((await db.select().from(schema.modelBudgetDays)).length, 0)
+    assert.equal(scoreRunState().running, false)
+  } finally {
+    process.env.AI_CHAT_ENABLED = 'true'
+  }
 })

@@ -1,5 +1,6 @@
 import { API_BASE } from '@/lib/apiRepository'
 import type {
+  AIModelCapabilities,
   AISettings,
   AIModelTestResult,
   AISettingsInput,
@@ -69,8 +70,12 @@ export function testModelConnection(input: {
   protocol?: ProviderProtocol
   baseUrl?: string
   apiKey?: string
-  /** 临时测试用的上游模型名；缺省 'test' */
+  /** 当前草稿里选中的真实上游模型名，不再发送假的 'test' */
   model?: string
+  /** 所选模型的能力（服务端据此组装测试请求的 token 字段等） */
+  capabilities?: AIModelCapabilities
+  /** 所选模型的最大输出 token（服务端据此确定测试请求的 max tokens 上限） */
+  maxCompletionTokens?: number
   /** 预设固定头（OpenCode Go 的 x-opencode-session 等） */
   defaultHeaders?: Record<string, string>
 }): Promise<AIModelTestResult> {

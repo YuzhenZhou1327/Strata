@@ -114,14 +114,33 @@ class Handler(BaseHTTPRequestHandler):
             return
         # 可选运行时配置：桌面版由 api 注入（设置中心存储），缺省回退配置文件
         config: dict | None = None
-        length = int(self.headers.get("Content-Length") or 0)
-        if length:
+        transfer_encoding = self.headers.get("Transfer-Encoding") or ""
+        if "chunked" in transfer_encoding.lower():
+            # 只支持带 Content-Length 的定长请求体；不解析 chunked，避免静默当成空 body
+            self.send_json(
+                {"error": "采集配置无效：不支持分块传输请求体，请提供 Content-Length", "code": "COLLECTOR_CONFIG_INVALID"},
+                400,
+            )
+            return
+        raw_length = self.headers.get("Content-Length")
+        try:
+            length = int(raw_length) if raw_length not in (None, "") else 0
+        except (TypeError, ValueError):
+            self.send_json({"error": "采集配置无效：Content-Length 必须是整数", "code": "COLLECTOR_CONFIG_INVALID"}, 400)
+            return
+        if length < 0:
+            self.send_json({"error": "采集配置无效：Content-Length 不能为负数", "code": "COLLECTOR_CONFIG_INVALID"}, 400)
+            return
+        if length > 0:
             try:
                 body = json.loads(self.rfile.read(length))
-                config = body.get("config") if isinstance(body, dict) else None
-            except ValueError:
-                config = None
-        if config is not None:
+            except (ValueError, UnicodeDecodeError):
+                self.send_json({"error": "采集配置无效：请求体不是有效 JSON", "code": "COLLECTOR_CONFIG_INVALID"}, 400)
+                return
+            if not isinstance(body, dict) or not isinstance(body.get("config"), dict):
+                self.send_json({"error": "采集配置无效：请求体必须为 {\"config\": {...}}", "code": "COLLECTOR_CONFIG_INVALID"}, 400)
+                return
+            config = body["config"]
             try:
                 config = validate_config(config)
             except ConfigError as error:

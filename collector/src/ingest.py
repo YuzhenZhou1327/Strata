@@ -7,7 +7,7 @@ import httpx
 
 log = logging.getLogger("ingest")
 
-API_BASE = os.environ.get("API_BASE", "http://api:3001")
+API_BASE = os.environ.get("API_BASE", "http://127.0.0.1:3001")
 
 
 def ingest_jobs(jobs: list[dict]) -> dict:
@@ -71,5 +71,14 @@ def fetch_existing_job_urls() -> set[str]:
 
 def request_scoring() -> dict:
     response = httpx.post(f"{API_BASE}/internal/score", json={"async": True}, timeout=30)
+    if response.status_code == 409:
+        # 已有评分在跑时 /internal/score 返回 409 + {mode:"busy"}；这是正常状态而非错误，
+        # 交给 service.execute 标记 scoring.status=busy，不能 raise_for_status 成失败。
+        try:
+            data = response.json()
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and data.get("mode") == "busy":
+            return data
     response.raise_for_status()
     return response.json()

@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { isCatalogModelUsable } from '@/lib/aiSettingsRules'
 import type { AIModelCatalogItem } from '@/types'
 
 interface Props {
@@ -24,13 +25,16 @@ export function NewConversationDialog({ open, catalog, onCancel, onCreate }: Pro
 
   useEffect(() => {
     if (!open) return
-    setSelectedId(catalog.find((item) => item.is_default)?.id ?? catalog[0]?.id ?? '')
+    const initial = catalog.find((item) => item.is_default && isCatalogModelUsable(item))
+      ?? catalog.find(isCatalogModelUsable)
+      ?? catalog[0]
+    setSelectedId(initial?.id ?? '')
     setCreating(false)
     setError(null)
   }, [open, catalog])
 
   const selected = catalog.find((item) => item.id === selectedId)
-  const unavailable = selected && (!selected.enabled || !selected.configured || !selected.priceConfigured)
+  const unavailable = selected ? !isCatalogModelUsable(selected) : false
 
   const create = async () => {
     if (!selected || unavailable) return
@@ -54,7 +58,7 @@ export function NewConversationDialog({ open, catalog, onCancel, onCreate }: Pro
         </DialogHeader>
         <div className="space-y-2" role="radiogroup" aria-label="可用模型">
           {catalog.map((item) => {
-            const disabled = !item.enabled || !item.configured || !item.priceConfigured
+            const disabled = !isCatalogModelUsable(item)
             return (
               <label
                 key={item.id}

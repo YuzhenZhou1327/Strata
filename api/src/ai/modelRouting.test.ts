@@ -26,7 +26,7 @@ beforeEach(async () => {
   process.env.MOONSHOT_API_KEY = 'fake-kimi-key'
   process.env.MOONSHOT_MODEL = 'fake-chat'
   process.env.AI_BUDGET_ENFORCE = 'true'
-  process.env.RESUME_STRATEGY_ENABLED = 'true'
+  process.env.AI_CHAT_ENABLED = 'true'
   process.env.FAKE_GPT_API_KEY = 'fake-gpt-key'
   process.env.AI_CHAT_MODEL_CATALOG_JSON = JSON.stringify([{
     id: 'fake-gpt',

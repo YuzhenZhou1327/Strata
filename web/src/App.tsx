@@ -4,7 +4,7 @@ import { Briefcase, FolderOpen, Lightbulb, MessagesSquare, Settings, Settings2, 
 import { AssistantPanel } from '@/components/AssistantPanel'
 import { LogoMark } from '@/components/LogoMark'
 import { OnboardingBanner } from '@/components/OnboardingBanner'
-import { SettingsDialog } from '@/components/SettingsDialog'
+import { SettingsDialog, type SettingsGroup } from '@/components/SettingsDialog'
 import { RepositoryContext } from '@/lib/repository'
 import { useApiRepository } from '@/lib/useApiRepository'
 import { defaultHomeFor, moduleForPath, restorePathFor, useWorkbench, WorkbenchProvider, type ModuleId } from '@/lib/workbench'
@@ -81,10 +81,19 @@ function RouteMemory() {
 function AppShell() {
   const { settings } = useWorkbench()
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsInitialGroup, setSettingsInitialGroup] = useState<SettingsGroup>('workbench')
+  const openSettings = (group: SettingsGroup = 'workbench') => {
+    setSettingsInitialGroup(group)
+    setSettingsOpen(true)
+  }
   const visibleItems = navItems.filter((item) => settings.modules[item.module])
   // 其它面板（如 AI 助手的空状态）可以直接唤出设置对话框
   useEffect(() => {
-    const open = () => setSettingsOpen(true)
+    const open = (event: Event) => {
+      const detail = (event as CustomEvent<{ group?: string } | null>).detail
+      setSettingsInitialGroup(detail?.group === 'ai' ? 'ai' : 'workbench')
+      setSettingsOpen(true)
+    }
     window.addEventListener('strata:open-settings', open)
     return () => window.removeEventListener('strata:open-settings', open)
   }, [])
@@ -94,14 +103,14 @@ function AppShell() {
       <aside className="strata-rail sticky top-0 hidden h-screen w-[232px] shrink-0 flex-col border-r bg-sidebar p-3 sm:flex">
         <div className="mb-4 px-3 pt-1"><LogoMark /><div className="mt-1 text-xs tracking-wider text-muted-foreground" style={{ fontFamily: '"Songti SC", SimSun, serif' }}>不积跬步，无以至千里。</div></div>
         <nav className="flex flex-col gap-0.5">{visibleItems.map((item) => <NavLink key={item.to} to={item.to} className={navLinkClass}><item.icon className="size-4" />{item.label}</NavLink>)}</nav>
-        <button type="button" className="mt-auto flex h-10 items-center gap-2.5 rounded-md px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => setSettingsOpen(true)}><Settings className="size-4" />设置</button>
+        <button type="button" className="mt-auto flex h-10 items-center gap-2.5 rounded-md px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => openSettings('workbench')}><Settings className="size-4" />设置</button>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <nav className="grid gap-1 border-b bg-background p-2 sm:hidden" style={{ gridTemplateColumns: `repeat(${Math.max(1, visibleItems.filter((item) => !item.desktopOnly).length)}, minmax(0, 1fr))` }}>
           {visibleItems.filter((item) => !item.desktopOnly).map((item) => <NavLink key={item.to} to={item.to} className={(state) => navLinkClass(state, 'justify-center gap-1.5 px-2')}><item.icon className="size-4" />{item.label}</NavLink>)}
         </nav>
-        <Header onOpenSettings={() => setSettingsOpen(true)} />
-        {!isDemo && <OnboardingBanner onOpenSettings={() => setSettingsOpen(true)} />}
+        <Header onOpenSettings={() => openSettings('workbench')} />
+        {!isDemo && <OnboardingBanner onOpenSettings={() => openSettings('ai')} />}
         <main className="mx-auto w-full max-w-7xl flex-1 p-6 sm:p-8">
           <Routes>
             <Route path="/" element={<HomeRedirect />} />
@@ -117,7 +126,7 @@ function AppShell() {
         </main>
       </div>
       <AssistantPanel />
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} initialGroup={settingsInitialGroup} />
     </div>
   )
 }

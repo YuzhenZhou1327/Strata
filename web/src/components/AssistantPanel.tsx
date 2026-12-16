@@ -53,7 +53,9 @@ export function AssistantPanel() {
   const [contextOpen, setContextOpen] = useState(false)
   const [contextPreview, setContextPreview] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [configRevision, setConfigRevision] = useState(0)
   const sendingRef = useRef(false)
+  const refreshGeneration = useRef(0)
   const messageListRef = useRef<HTMLDivElement>(null)
 
   const openConversation = async (id: string) => {
@@ -76,18 +78,50 @@ export function AssistantPanel() {
   }
 
   useEffect(() => {
+    const onSettingsSaved = () => setConfigRevision((value) => value + 1)
+    window.addEventListener('strata:settings-saved', onSettingsSaved)
+    return () => window.removeEventListener('strata:settings-saved', onSettingsSaved)
+  }, [])
+
+  useEffect(() => {
+    const generation = ++refreshGeneration.current
+    let cancelled = false
+    const isCurrent = () => !cancelled && refreshGeneration.current === generation
     void (async () => {
-      const config = await repo.getAISettings()
-      setSettings(config)
-      if (!config.enabled || !config.configured) return
-      const list = await listAIConversations()
-      setConversations(list)
-      const stored = localStorage.getItem(CURRENT_CONVERSATION_KEY)
-      const target = list.find((item) => item.id === stored) ?? list[0]
-      if (target) await openConversation(target.id)
-      else await newConversation()
-    })().catch((err) => setError(err instanceof Error ? err.message : 'AI 助手加载失败'))
-  }, [repo])
+      try {
+        const config = await repo.getAISettings()
+        if (!isCurrent()) return
+        setSettings(config)
+        setError(null)
+        if (!config.enabled || !config.configured) return
+        const list = await listAIConversations()
+        if (!isCurrent()) return
+        setConversations(list)
+        const stored = localStorage.getItem(CURRENT_CONVERSATION_KEY)
+        const target = list.find((item) => item.id === stored) ?? list[0]
+        if (target) {
+          const detail = await getAIConversation(target.id)
+          if (!isCurrent()) return
+          setCurrentId(target.id)
+          setSelection(detail.contextSelection)
+          setMessages(detail.messages)
+          localStorage.setItem(CURRENT_CONVERSATION_KEY, target.id)
+        } else {
+          const created = await createAIConversation()
+          if (!isCurrent()) return
+          const conversation = { ...created, title: '新对话' }
+          setConversations((current) => [conversation, ...current.filter((item) => item.id !== created.id)])
+          setCurrentId(created.id)
+          setSelection(created.contextSelection)
+          setMessages([])
+          localStorage.setItem(CURRENT_CONVERSATION_KEY, created.id)
+        }
+      } catch (err) {
+        if (isCurrent()) setError(err instanceof Error ? err.message : 'AI 助手加载失败')
+      }
+    })()
+    return () => { cancelled = true }
+  }, [repo, configRevision])
 
   useEffect(() => {
     const continueConversation = (event: Event) => {
@@ -301,8 +335,8 @@ export function AssistantPanel() {
           <div className="flex flex-col items-center gap-2 py-10 text-center">
             <Sparkles className="size-6 text-muted-foreground" />
             <p className="text-sm font-medium">{settings?.enabled ? '未配置模型' : 'AI 对话尚未启用'}</p>
-            <p className="text-xs text-muted-foreground">在「设置 → AI 配置」添加服务商与模型后即可对话</p>
-            <Button size="sm" variant="outline" onClick={() => window.dispatchEvent(new CustomEvent('strata:open-settings'))}>
+            <p className="text-xs text-muted-foreground">在「设置 → AI 设置」添加服务商与模型后即可对话</p>
+            <Button size="sm" variant="outline" onClick={() => window.dispatchEvent(new CustomEvent('strata:open-settings', { detail: { group: 'ai' } }))}>
               打开设置
             </Button>
           </div>

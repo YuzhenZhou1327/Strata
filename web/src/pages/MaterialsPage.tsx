@@ -18,6 +18,7 @@ import {
 import { MaterialForm, type MaterialSaveResult } from '@/components/MaterialForm'
 import { AISourceNote } from '@/components/AISourceNote'
 import { MarkdownContent } from '@/components/MarkdownContent'
+import { PageLoadError } from '@/components/PageLoadError'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -120,6 +121,7 @@ export default function MaterialsPage() {
   const [materials, setMaterials] = useState<Material[]>([])
   const [facetCounts, setFacetCounts] = useState<{ value: string; count: number }[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [facet, setFacet] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [sort, setSort] = useState<'date' | 'project'>('date')
@@ -141,10 +143,16 @@ export default function MaterialsPage() {
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   const reload = useCallback(async () => {
-    const [nextMaterials, nextFacets] = await Promise.all([repo.listMaterials(), repo.listFacets()])
-    setMaterials(nextMaterials)
-    setFacetCounts(nextFacets)
-    setLoading(false)
+    try {
+      const [nextMaterials, nextFacets] = await Promise.all([repo.listMaterials(), repo.listFacets()])
+      setMaterials(nextMaterials)
+      setFacetCounts(nextFacets)
+      setLoadError(null)
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : '故事加载失败，请重试')
+    } finally {
+      setLoading(false)
+    }
   }, [repo])
 
   useEffect(() => {
@@ -421,6 +429,12 @@ export default function MaterialsPage() {
         <div className="border-t">
           {loading ? (
             <p className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载故事…</p>
+          ) : loadError ? (
+            <PageLoadError
+              title="故事加载失败"
+              detail={loadError}
+              onRetry={() => { setLoading(true); setLoadError(null); void reload() }}
+            />
           ) : visibleMaterials.length === 0 ? (
             <div className="flex flex-col items-center gap-2 px-5 py-16 text-center">
               {facet || search ? (

@@ -5,8 +5,34 @@
 import re
 from datetime import date, timedelta
 
+from .cities import canonical_location
+
 # 时效过滤（§9.3-3）：refreshTime 早于 120 天的岗位丢弃（pubTime 参数实测无效，必须客户端过滤）
 MAX_POST_AGE_DAYS = 120
+
+# 经验要求文本里明确表示「没有经验门槛」的短语。只认完整经验短语，
+# 不能因为「学历不限」里的「不限」就放行。
+JD_NO_EXPERIENCE_PHRASES = (
+    "经验不限",
+    "工作经验不限",
+    "不限经验",
+    "不限工作经验",
+    "无经验要求",
+    "无工作经验要求",
+    "无需经验",
+    "无需工作经验",
+)
+STRUCTURED_NO_EXPERIENCE_PHRASES = (
+    *JD_NO_EXPERIENCE_PHRASES,
+    "无经验",
+    "不需要经验",
+    "经验无要求",
+    "应届",
+)
+_PREFERRED_CLAUSE = re.compile(r"优先|加分|更佳|preferred|prefer|plus", re.IGNORECASE)
+_CLAUSE_SPLIT = re.compile(r"[，,；;。\.？?！!\r\n]+")
+_RANGE_YEARS = re.compile(r"(?<!\d)(\d{1,2})(?!\d)\s*(?:-|~|—|–|到|至)\s*(\d{1,2})(?!\d)\s*年")
+_MIN_YEARS = re.compile(r"(?<!\d)(\d{1,2})(?!\d)\s*年\s*(?:及以上|或以上|以上)")
 
 NON_TARGET_TITLE_KEYWORDS = [
     "算法", "研发", "开发", "工程师", "架构师", "科学家", "研究员",
@@ -27,7 +53,9 @@ def normalize_prefs(p: dict) -> dict:
     """API 返回 camelCase，过滤逻辑统一用 snake_case。"""
     return {
         "roles": p.get("roles") or [],
-        "locations": p.get("locations") or [],
+        # 数字城市码（如 050090）统一还原成城市名，后续地点过滤才能匹配猎聘的
+        # 「深圳·南山」这类中文地点；城市搜索仍由 cities_from_locations 映射回码。
+        "locations": [canonical_location(raw) for raw in (p.get("locations") or [])],
         "salary_min": p.get("salaryMin"),
         "experience_min": p.get("experienceMin"),
         "keywords_include": p.get("keywordsInclude") or [],
@@ -74,11 +102,13 @@ def location_match(location: str, title: str, locations: list[str]) -> bool:
     # 无地点信息时放行，与年限「提取不到 → 放行」同原则
     if not location:
         return True
-    for loc in locations:
-        if loc and loc in location:
+    normalized = [canonical_location(raw) for raw in locations]
+    for loc in normalized:
+        # 未知数字城市码没有对应城市名，不能拿数字串去比中文地点（会误判/永远不中）
+        if loc and not loc.isdigit() and loc in location:
             return True
     # 偏好含「远程」时，只接受国内或未标注海外地区的远程岗位
-    if "远程" in locations:
+    if "远程" in normalized:
         if NON_DOMESTIC_REMOTE_LOCATION.search(location):
             return False
         low = f"{location} {title}".lower()
@@ -119,12 +149,12 @@ def match(job: dict, prefs: dict, jd_text: str) -> tuple[bool, str]:
         return False, "薪资上限低于偏好下限"
 
     # 3. 经验年限：取岗位的最低经验要求，与「我的工作经验年限」比较；提取不到则放行（不误杀）
-    # 结构化字段两种键名都读（require_work_years / _require_work_years），JD 文本兜底
+    # 优先使用列表页结构化字段（与 API 持久化的 minExperienceYears 同源），JD 文本兜底
     exp_years = prefs.get("experience_min")
     if exp_years is not None:
-        years_text = job.get("require_work_years") or job.get("_require_work_years") or ""
-        years = extract_min_years(years_text)
+        years = structured_min_years(job)
         if years is None:
+            # 结构化字段为空，或非空但是未识别格式时，才用 JD 文本兜底
             years = extract_min_years(jd_text)
         if years is not None and years > exp_years:
             return False, f"经验要求至少 {years} 年，高于你的 {exp_years} 年"
@@ -132,15 +162,60 @@ def match(job: dict, prefs: dict, jd_text: str) -> tuple[bool, str]:
     return True, ""
 
 
+def _compact(text: str) -> str:
+    return re.sub(r"\s+", "", text or "")
+
+
+def is_no_experience_requirement(text: str) -> bool:
+    """结构化经验字段本身是否明确「不限/无经验/应届」。"""
+    compact = _compact(str(text or ""))
+    if not compact:
+        return False
+    if compact in {"不限", "无经验", "无需经验", "应届", "应届生", "应届毕业生"}:
+        return True
+    return any(phrase in compact for phrase in STRUCTURED_NO_EXPERIENCE_PHRASES)
+
+
+def structured_min_years(job: dict) -> int | None:
+    """从列表页结构化经验字段提取最低年限。
+
+    返回 0 表示明确不限/应届/无经验（调用方不得再回退扫描 JD 的「优先」条款）；
+    返回 None 表示字段缺失或无法识别，需要 JD 兜底。
+    """
+    raw_years = job.get("require_work_years")
+    if raw_years is None or str(raw_years).strip() == "":
+        raw_years = job.get("_require_work_years")
+    years_text = str(raw_years).strip() if raw_years is not None else ""
+    if is_no_experience_requirement(years_text):
+        return 0
+    return extract_min_years(years_text)
+
+
 def extract_min_years(text: str) -> int | None:
-    """从文本提取岗位经验要求下限：「3-5年」→3、「5年以上」→5；多个命中取最大值（最保守的入门要求）。"""
+    """提取岗位最低经验要求：
+
+    - 「3-5年」取 3（要求 0≤X≤Y≤40）；「3年以上/3年及以上/3年或以上」取 3；
+    - 只认 1–2 位、0–40 的数字，避免把「2020-2023年」这类年份区间当成经验；
+    - 按中英文标点/换行分句，含「优先/加分/更佳/preferred/prefer/plus」的整句跳过；
+    - 明确「经验不限/无经验要求」等短语直接返回 None；多个命中取最大下限。
+    """
     if not text:
         return None
+    compact = _compact(str(text))
+    if any(phrase in compact for phrase in JD_NO_EXPERIENCE_PHRASES):
+        return None
     best: int | None = None
-    for m in re.finditer(r"(\d+)\s*(?:-|~|—|–|到|至)\s*(\d+)\s*年", text):
-        v = int(m.group(1))
-        best = v if best is None else max(best, v)
-    for m in re.finditer(r"(\d+)\s*年以上", text):
-        v = int(m.group(1))
-        best = v if best is None else max(best, v)
+    for clause in _CLAUSE_SPLIT.split(str(text)):
+        if not clause.strip() or _PREFERRED_CLAUSE.search(clause):
+            continue
+        for m in _RANGE_YEARS.finditer(clause):
+            low, high = int(m.group(1)), int(m.group(2))
+            if low > 40 or high > 40 or low > high:
+                continue
+            best = low if best is None else max(best, low)
+        for m in _MIN_YEARS.finditer(clause):
+            value = int(m.group(1))
+            if value > 40:
+                continue
+            best = value if best is None else max(best, value)
     return best

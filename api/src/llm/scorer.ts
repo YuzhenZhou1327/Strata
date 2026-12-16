@@ -13,7 +13,12 @@ import {
   settleModelCall,
 } from '../ai/budget'
 import { estimateTokens } from '../ai/pricing'
-import { catalogEntry, modelCatalog, type ChatModelCatalogEntry } from '../ai/modelCatalog'
+import {
+  catalogEntry,
+  isCatalogEntryUsable,
+  resolveModelEntry,
+  type ChatModelCatalogEntry,
+} from '../ai/modelCatalog'
 import { extractJson, providerAdapter } from '../ai/providers'
 import { getSettings } from '../settings/store'
 import type { Prefs } from '../scoring'
@@ -65,7 +70,9 @@ export interface ScoreOutcome {
 /** 评分模型：settings.scoringModelId → defaultModelId → 目录第一个；每次现查（设置栏随时可改）。 */
 export function scoringModelEntry(): ChatModelCatalogEntry | null {
   const settings = getSettings().ai
-  return catalogEntry(settings.scoringModelId ?? settings.defaultModelId) ?? modelCatalog()[0] ?? null
+  const scoring = settings.scoringModelId ? catalogEntry(settings.scoringModelId) : null
+  if (scoring && isCatalogEntryUsable(scoring, 'task')) return scoring
+  return resolveModelEntry(settings.defaultModelId, 'task')
 }
 
 export async function scoreJobWithLLM(
@@ -80,6 +87,7 @@ export async function scoreJobWithLLM(
   },
   prefs: Prefs,
 ): Promise<ScoreOutcome> {
+  if (!getSettings().ai.enabled) return { result: null, error: 'FEATURE_DISABLED' }
   const entry = scoringModelEntry()
   if (!entry || !entry.enabled || !entry.apiKey) {
     return { result: null, error: '模型未配置（降级规则分）' }
@@ -133,7 +141,8 @@ async function callLLM(
     })
     await settleModelCall({
       requestId: reservation.requestId,
-      usage: outcome.ok ? outcome.result.usage : null,
+      // usage:false 表示上游用量不可信/不可用：即使网关偶然回了 usage 也不按它结算，走保守预留。
+      usage: outcome.ok && entry.capabilities.usage ? outcome.result.usage : null,
       failed: !outcome.ok,
       errorCode: outcome.ok ? undefined : `HTTP_${outcome.status}`,
     })
@@ -225,7 +234,10 @@ async function pickTargets(opts: {
 export async function runScoring(
   prefs: Prefs,
   opts: { jobIds?: string[]; sinceDays?: number; all?: boolean; async?: boolean },
-): Promise<{ started: number; mode: 'sync' | 'async' | 'busy'; scored?: number; failed?: number }> {
+): Promise<{ started: number; mode: 'sync' | 'async' | 'busy'; scored?: number; failed?: number; error?: string }> {
+  if (!getSettings().ai.enabled) {
+    return { started: 0, mode: opts.async ? 'async' : 'sync', scored: 0, failed: 0, error: 'FEATURE_DISABLED' }
+  }
   if (state.running) return { started: 0, mode: 'busy' }
   state.running = true
   state.startedAt = new Date().toISOString()
@@ -248,6 +260,10 @@ export async function runScoring(
       state.finishedAt = null
       state.lastError = null
       for (const job of targets) {
+        if (!getSettings().ai.enabled) {
+          state.lastError = 'FEATURE_DISABLED'
+          break
+        }
         try {
           const { result, error } = await scoreJobWithLLM(job, prefs)
           if (result) {
@@ -265,6 +281,10 @@ export async function runScoring(
               .where(eq(jobs.id, job.id))
             state.scored += 1
           } else {
+            if (error === 'FEATURE_DISABLED') {
+              state.lastError = error
+              break
+            }
             state.failed += 1
             state.lastError = error ?? 'unknown'
             console.error(`[llm] 评分失败 job=${job.id}：${state.lastError}`)

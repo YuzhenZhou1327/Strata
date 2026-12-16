@@ -7,6 +7,10 @@ directories:
 asar: false
 files:
   - build/**/*
+  # PyInstaller 产物只通过 extraResources 以 collector/ 复制一份；
+  # 中间目录/构建缓存绝不能随 files 打进 resources/app/build。
+  - '!build/collector-dist/**'
+  - '!build/pycollector-work/**'
   - package.json
   - '!src/**'
 extraResources:

@@ -6,6 +6,7 @@ import { CollectionControl } from '@/components/CollectionControl'
 import { JobDetailsPanel } from '@/components/JobDetailsPanel'
 import { JobListItem } from '@/components/JobListItem'
 import { JobRow } from '@/components/JobRow'
+import { PageLoadError } from '@/components/PageLoadError'
 import { PreferencesDrawer } from '@/components/PreferencesDrawer'
 import { ReportCard } from '@/components/reports/ReportCard'
 import { ReportDetail } from '@/components/reports/ReportDetail'
@@ -33,6 +34,7 @@ export default function JobsPage() {
   const [jobs, setJobs] = useState<JobWithStatus[]>([])
   const [hiddenJobs, setHiddenJobs] = useState(0)
   const [loaded, setLoaded] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [city, setCity] = useState('all')
   const [range, setRange] = useState<TimeRange>('all')
@@ -63,17 +65,25 @@ export default function JobsPage() {
 
   const reload = useCallback(async () => {
     const requestId = ++requestSequence.current
-    const [list, hidden] = await Promise.all([
-      repo.listJobs(undefined, sort),
-      repo.countHiddenJobs().catch(() => 0),
-    ])
-    if (requestId !== requestSequence.current) return
-    const preserveOrder = preserveOrderRef.current
-    preserveOrderRef.current = false
-    const byId = new Map(list.map((job) => [job.id, job]))
-    setJobs((current) => preserveOrder && current.length ? current.map((job) => byId.get(job.id) ?? job) : groupAllJobs(list, sort))
-    setHiddenJobs(hidden)
-    setLoaded(true)
+    try {
+      const [list, hidden] = await Promise.all([
+        repo.listJobs(undefined, sort),
+        repo.countHiddenJobs().catch(() => 0),
+      ])
+      if (requestId !== requestSequence.current) return
+      const preserveOrder = preserveOrderRef.current
+      preserveOrderRef.current = false
+      const byId = new Map(list.map((job) => [job.id, job]))
+      setJobs((current) => preserveOrder && current.length ? current.map((job) => byId.get(job.id) ?? job) : groupAllJobs(list, sort))
+      setHiddenJobs(hidden)
+      setLoadError(null)
+      setLoaded(true)
+    } catch (error) {
+      if (requestId !== requestSequence.current) return
+      preserveOrderRef.current = false
+      setLoadError(error instanceof Error ? error.message : '岗位加载失败，请重试')
+      setLoaded(true)
+    }
   }, [repo, sort])
 
   useEffect(() => { void reload() }, [reload])
@@ -142,7 +152,9 @@ export default function JobsPage() {
       <div className={desktop ? 'grid grid-cols-[minmax(0,1fr)_min(50%,380px)] items-start gap-4' : ''}>
         <div>
           <div className="mb-2 text-right text-xs text-muted-foreground tabular-nums">当前显示 {visibleJobs.length} 条</div>
-          {visibleJobs.length === 0 ? (!loaded ? <p className="py-16 text-center text-sm text-muted-foreground">加载中…</p> : <EmptyState
+          {loadError ? (
+            <PageLoadError className="rounded-lg border border-destructive/20 bg-card" title="岗位加载失败" detail={loadError} onRetry={() => { setLoaded(false); setLoadError(null); void reload() }} />
+          ) : visibleJobs.length === 0 ? (!loaded ? <p className="py-16 text-center text-sm text-muted-foreground">加载中…</p> : <EmptyState
             icon={Inbox}
             title={filteredOut ? '当前筛选条件下没有匹配岗位' : filtersActive ? '没有符合筛选条件的岗位' : `没有「${tabs.find((item) => item.value === tab)?.label}」`}
             description={filteredOut ? '清除筛选后可恢复当前分组中的岗位。' : tab === 'recommended' ? '调整推荐设置，或点击「获取最新岗位」。' : '清除筛选或切换其他状态查看。'}

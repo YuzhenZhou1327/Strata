@@ -3,7 +3,7 @@ import { asc, desc, eq } from 'drizzle-orm'
 import { conversations, messages } from '../../../db/schema'
 import { db } from '../db'
 import { getBudgetStatus } from '../ai/budget'
-import { catalogEntry, publicModelCatalog } from '../ai/modelCatalog'
+import { publicModelCatalog, resolveModelEntry } from '../ai/modelCatalog'
 import { saveAIMessage } from '../ai/saveMessage'
 import {
   conversationDetails,
@@ -22,7 +22,7 @@ function chatEnabled(): boolean {
 export const aiRoute = new Hono()
   .get('/config', async (c) => {
     const settings = getSettings().ai
-    const entry = catalogEntry(settings.defaultModelId)
+    const entry = resolveModelEntry(settings.defaultModelId, 'chat')
     return c.json({
       provider: entry?.provider ?? '',
       baseUrl: entry?.baseUrl ?? '',

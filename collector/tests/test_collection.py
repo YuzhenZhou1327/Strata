@@ -7,10 +7,10 @@ from collector.src.__main__ import run_collection
 from collector.src.ingest import fetch_preferences
 
 
-def config(enabled=True):
+def config(enabled=True, cities=None):
     return {
         "rate_limit": {"search_interval_sec": 0.01, "detail_interval_sec": 0.01, "detail_cap_per_run": 10},
-        "liepin": {"enabled": enabled, "cities": ["020"], "page_size": 40, "max_pages_per_keyword": 1},
+        "liepin": {"enabled": enabled, "cities": cities or ["020"], "page_size": 40, "max_pages_per_keyword": 1},
     }
 
 
@@ -88,6 +88,26 @@ class SearchScopeTest(unittest.TestCase):
         with patch("collector.src.__main__.load_config", return_value=config()), patch("collector.src.__main__.fetch_preferences", return_value=prefs), patch("collector.src.__main__.search_keyword", return_value=[]) as search, patch("collector.src.__main__.ingest_jobs", return_value={"inserted": 0, "skipped": 0, "updated": 0}):
             report = run_collection()
         self.assertEqual([call.args[2] for call in search.call_args_list], ["020"])
+        self.assertEqual(report["search"]["citySource"], "config")
+        self.assertEqual(report["search"]["unmappedLocations"], ["西安"])
+
+    def test_mixed_mapped_and_unmapped_cities_merge_config_fallback(self):
+        """偏好 ['上海','西安']：不能因为上海已映射就丢掉设置里给西安补的城市码。"""
+        prefs = {**PREFS, "roles": ["财务"], "locations": ["上海", "西安"]}
+        with patch("collector.src.__main__.load_config", return_value=config(cities=["020", "029"])), patch("collector.src.__main__.fetch_preferences", return_value=prefs), patch("collector.src.__main__.search_keyword", return_value=[]) as search, patch("collector.src.__main__.ingest_jobs", return_value={"inserted": 0, "skipped": 0, "updated": 0}):
+            report = run_collection()
+        self.assertEqual([call.args[2] for call in search.call_args_list], ["020", "029"])
+        self.assertEqual(report["search"]["cities"], ["020", "029"])
+        self.assertEqual(report["search"]["cityNames"], ["上海", "029"])
+        self.assertEqual(report["search"]["citySource"], "preferences")
+        self.assertEqual(report["search"]["unmappedLocations"], ["西安"])
+
+    def test_unmapped_city_without_mapped_cities_merges_config_fallback(self):
+        prefs = {**PREFS, "roles": ["财务"], "locations": ["西安"]}
+        with patch("collector.src.__main__.load_config", return_value=config(cities=["020", "029"])), patch("collector.src.__main__.fetch_preferences", return_value=prefs), patch("collector.src.__main__.search_keyword", return_value=[]) as search, patch("collector.src.__main__.ingest_jobs", return_value={"inserted": 0, "skipped": 0, "updated": 0}):
+            report = run_collection()
+        self.assertEqual([call.args[2] for call in search.call_args_list], ["020", "029"])
+        self.assertEqual(report["search"]["cities"], ["020", "029"])
         self.assertEqual(report["search"]["citySource"], "config")
         self.assertEqual(report["search"]["unmappedLocations"], ["西安"])
 

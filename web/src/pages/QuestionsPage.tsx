@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import { MarkdownContent } from '@/components/MarkdownContent'
 import { AISourceNote } from '@/components/AISourceNote'
+import { PageLoadError } from '@/components/PageLoadError'
 import { ConfidenceStars, QuestionForm } from '@/components/QuestionForm'
 import {
   AlertDialog,
@@ -70,6 +71,8 @@ export default function QuestionsPage() {
   const [questions, setQuestions] = useState<InterviewQuestion[]>([])
   const [materials, setMaterials] = useState<Material[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [loadAttempt, setLoadAttempt] = useState(0)
   const [activeCategory, setActiveCategory] = useState<string>(QUESTION_CATEGORIES[0])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [search, setSearch] = useState('')
@@ -84,12 +87,22 @@ export default function QuestionsPage() {
   const answerRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
-    void Promise.all([repo.listQuestions(), repo.listMaterials()]).then(([nextQuestions, nextMaterials]) => {
-      setQuestions(nextQuestions)
-      setMaterials(nextMaterials)
-      setLoading(false)
-    })
-  }, [repo, searchParams])
+    let cancelled = false
+    void Promise.all([repo.listQuestions(), repo.listMaterials()])
+      .then(([nextQuestions, nextMaterials]) => {
+        if (cancelled) return
+        setQuestions(nextQuestions)
+        setMaterials(nextMaterials)
+        setLoadError(null)
+        setLoading(false)
+      })
+      .catch((cause: unknown) => {
+        if (cancelled) return
+        setLoadError(cause instanceof Error ? cause.message : '问题加载失败，请重试')
+        setLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [repo, searchParams, loadAttempt])
 
   const byCategory = useMemo(() => {
     const map = new Map<string, InterviewQuestion[]>()
@@ -346,6 +359,17 @@ export default function QuestionsPage() {
             <div className="flex-1">
               {loading ? (
                 <p className="px-4 py-12 text-center text-sm text-muted-foreground">正在加载问题…</p>
+              ) : loadError ? (
+                <PageLoadError
+                  className="py-10"
+                  title="问题加载失败"
+                  detail={loadError}
+                  onRetry={() => {
+                    setLoading(true)
+                    setLoadError(null)
+                    setLoadAttempt((value) => value + 1)
+                  }}
+                />
               ) : visibleQuestions.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 px-4 py-12 text-center">
                   <MessagesSquare className="size-5 text-muted-foreground" strokeWidth={1.5} />
@@ -415,9 +439,9 @@ export default function QuestionsPage() {
               <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-20 text-center">
                 <MessagesSquare className="size-7 text-muted-foreground" strokeWidth={1.5} />
                 <p className="text-sm text-muted-foreground">
-                  {loading ? '正在加载问题…' : '当前分类还没有问题'}
+                  {loading ? '正在加载问题…' : loadError ? '问题加载失败，可在左侧重试' : '当前分类还没有问题'}
                 </p>
-                {!loading && (
+                {!loading && !loadError && (
                   <Button onClick={() => setFormOpen(true)}>
                     <Plus />
                     新增问题

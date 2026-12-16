@@ -61,6 +61,7 @@ export interface ListModelsInput {
   baseUrl: string
   apiKey: string
   defaultHeaders?: Record<string, string>
+  signal?: AbortSignal
 }
 
 export interface ProviderAdapter {

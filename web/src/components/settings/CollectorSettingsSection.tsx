@@ -96,7 +96,7 @@ function toPayload(draft: CollectorDraft): { payload: CollectorSettings; problem
   }
 }
 
-export function CollectorSettingsSection() {
+export function CollectorSettingsSection({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
   const [draft, setDraft] = useState<CollectorDraft | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -127,6 +127,12 @@ export function CollectorSettingsSection() {
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
+
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
   const update = (patch: Partial<CollectorDraft>) => {
     setDirty(true)
@@ -181,6 +187,7 @@ export function CollectorSettingsSection() {
 
   return (
     <section className="rounded-lg border p-4">
+      <fieldset disabled={saving} className="m-0 min-w-0 border-0 p-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h4 className="text-sm font-medium">岗位采集</h4>
@@ -199,7 +206,7 @@ export function CollectorSettingsSection() {
 
       <div className="mt-3 space-y-3">
         <div className="space-y-2">
-          <Label>备用搜索城市</Label>
+          <Label>补充搜索城市（备用城市码）</Label>
           <div className="flex flex-wrap gap-1.5">
             {CITY_OPTIONS.map((option) => {
               const selected = parseCities(draft.cities).includes(option.code)
@@ -230,7 +237,7 @@ export function CollectorSettingsSection() {
               onChange={(event) => update({ cities: event.target.value })}
             />
             <p className="text-xs text-muted-foreground">
-              采集时优先搜「推荐设置 → 目标城市」里能识别的城市；只有偏好里没有可搜索的城市（例如只选了「远程」）时才用这里的备用城市。想搜「推荐设置」收录不了的城市（如西安），在这里填它的猎聘城市码即可。
+              采集时优先搜「推荐设置 → 目标城市」里能识别的城市；这里填写的城市码用于补搜偏好里未收录的城市，或在偏好没有可用城市（例如只选了「远程」）时作为备用。推荐设置未收录的城市（如西安），在这里补它的猎聘城市码后会一并尝试搜索。
             </p>
           </div>
         </div>
@@ -276,6 +283,7 @@ export function CollectorSettingsSection() {
           <CircleAlert className="size-3.5" />逐条修正后即可保存。
         </p>
       )}
+      </fieldset>
     </section>
   )
 }

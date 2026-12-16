@@ -8,6 +8,7 @@ const { openaiAdapter } = await import('./openai')
 const { anthropicAdapter } = await import('./anthropic')
 const { extractJson } = await import('./index')
 import type { ChatModelCatalogEntry } from '../modelCatalog'
+import type { StreamChunk } from './types'
 
 function entry(overrides: Partial<ChatModelCatalogEntry> = {}): ChatModelCatalogEntry {
   return {
@@ -157,7 +158,7 @@ test('anthropic completeChat 提取 system、自动补 /v1、映射 usage 与 ma
     assert.equal(body.max_tokens, 100)
     assert.equal(outcome.result.content, '回答一回答二')
     assert.equal(outcome.result.finishReason, 'length')
-    assert.deepEqual(outcome.result.usage, { inputTokens: 70, cacheHitTokens: 20, cacheWriteTokens: 10, outputTokens: 30, cacheTtl: '5m' })
+    assert.deepEqual(outcome.result.usage, { inputTokens: 100, cacheHitTokens: 20, cacheWriteTokens: 10, outputTokens: 30, cacheTtl: '5m' })
   } finally {
     globalThis.fetch = original
   }
@@ -182,7 +183,7 @@ test('anthropic streamChat 归一化事件流并在 message_stop 汇总 usage', 
     assert.equal((chunks[0] as { deltaContent?: string }).deltaContent, '你好')
     const last = chunks[chunks.length - 1] as { finishReason?: string; usage?: { inputTokens: number; cacheHitTokens: number; outputTokens: number } }
     assert.equal(last.finishReason, 'stop')
-    assert.deepEqual(last.usage, { inputTokens: 45, cacheHitTokens: 5, cacheWriteTokens: 0, outputTokens: 7, cacheTtl: '5m' })
+    assert.deepEqual(last.usage, { inputTokens: 50, cacheHitTokens: 5, cacheWriteTokens: 0, outputTokens: 7, cacheTtl: '5m' })
   } finally {
     globalThis.fetch = original
   }
@@ -228,6 +229,7 @@ test('listModels 无会话键时占位符展开为随机 UUID（网关要求头�
   let sessionHeader = ''
   globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
     sessionHeader = (init?.headers as Record<string, string>)['x-opencode-session']
+    assert.equal(init?.signal instanceof AbortSignal, true)
     return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 })
   }) as typeof fetch
   try {
@@ -238,6 +240,159 @@ test('listModels 无会话键时占位符展开为随机 UUID（网关要求头�
     })
     assert.deepEqual(models.map((model) => model.id), ['m1'])
     assert.match(sessionHeader, /^[0-9a-f-]{36}$/)
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+async function collectSse(parts: string[]): Promise<string[]> {
+  const { sseDataChunks } = await import('./sse')
+  const encoder = new TextEncoder()
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const part of parts) controller.enqueue(encoder.encode(part))
+      controller.close()
+    },
+  })
+  const out: string[] = []
+  for await (const chunk of sseDataChunks(stream)) out.push(chunk)
+  return out
+}
+
+test('SSE 解析支持 CRLF/CR/LF、跨块拆开的 CRLF、多行 data、注释与流尾 flush', async () => {
+  assert.deepEqual(
+    await collectSse(['data: {"a":1}\r', '\n\r\n: keepalive\r\ndata:line 1\ndata: line 2\n\ndata: tail']),
+    ['{"a":1}', 'line 1\nline 2', 'tail'],
+  )
+  assert.deepEqual(await collectSse(['data: one\r\rdata: two\r']), ['one', 'two'])
+})
+
+test('OpenAI/Anthropic 流式兼容 CRLF 与没有尾空行的最后一个事件', async () => {
+  const original = globalThis.fetch
+  const encoder = new TextEncoder()
+  try {
+    const openaiRaw = 'data: {"choices":[{"delta":{"content":"你"}}]}\r\n\r\ndata: {"choices":[{"delta":{"content":"好"},"finish_reason":"stop"}]}\r\n'
+    globalThis.fetch = (async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        const bytes = encoder.encode(openaiRaw)
+        const cut = bytes.indexOf(13) + 1
+        controller.enqueue(bytes.slice(0, cut))
+        controller.enqueue(bytes.slice(cut))
+        controller.close()
+      },
+    }), { status: 200 })) as typeof fetch
+    const openaiChunks: StreamChunk[] = []
+    for await (const chunk of openaiAdapter.streamChat({ entry: entry(), messages: [{ role: 'user', content: 'q' }] })) {
+      openaiChunks.push(chunk)
+    }
+    assert.equal(openaiChunks.map((chunk) => chunk.deltaContent).join(''), '你好')
+    assert.equal(openaiChunks.at(-1)?.finishReason, 'stop')
+
+    const anthropicRaw = [
+      'event: message_start\r\ndata: {"type":"message_start","message":{"usage":{"input_tokens":10}}}\r\n\r\n',
+      'event: content_block_delta\r\ndata: {"type":"content_block_delta","delta":{"type":"text_delta","text":"回答"}}\r\n\r\n',
+      'event: message_delta\r\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}\r\n\r\n',
+      'event: message_stop\r\ndata: {"type":"message_stop"}',
+    ].join('')
+    globalThis.fetch = (async () => new Response(anthropicRaw, { status: 200 })) as typeof fetch
+    const anthropicChunks: StreamChunk[] = []
+    for await (const chunk of anthropicAdapter.streamChat({
+      entry: entry({ protocol: 'anthropic-messages', baseUrl: 'https://api.anthropic.com/v1' }),
+      messages: [{ role: 'user', content: 'q' }],
+    })) {
+      anthropicChunks.push(chunk)
+    }
+    assert.equal(anthropicChunks[0]?.deltaContent, '回答')
+    const last = anthropicChunks.at(-1)
+    assert.equal(last?.finishReason, 'stop')
+    assert.equal(last?.usage?.inputTokens, 10)
+    assert.equal(last?.usage?.outputTokens, 3)
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('Anthropic usage 1h 缓存写入细分按 1h 计价；缺失细分保持 5m', async () => {
+  const original = globalThis.fetch
+  try {
+    globalThis.fetch = (async () => new Response(JSON.stringify({
+      content: [{ type: 'text', text: 'ok' }],
+      stop_reason: 'end_turn',
+      usage: {
+        input_tokens: 12,
+        output_tokens: 3,
+        cache_read_input_tokens: 5,
+        cache_creation_input_tokens: 20,
+        cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 20 },
+      },
+    }), { status: 200 })) as typeof fetch
+    const outcome = await anthropicAdapter.completeChat({
+      entry: entry({ protocol: 'anthropic-messages', baseUrl: 'https://api.anthropic.com/v1' }),
+      messages: [{ role: 'user', content: 'q' }],
+    })
+    assert.ok(outcome.ok)
+    assert.deepEqual(outcome.result.usage, { inputTokens: 12, cacheHitTokens: 5, cacheWriteTokens: 20, outputTokens: 3, cacheTtl: '1h' })
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('completeChat 对 HTTP 200 非 JSON、顶层 error、缺字段、空内容返回 ok:false', async () => {
+  const original = globalThis.fetch
+  const bad = [
+    '<html>gateway</html>',
+    JSON.stringify({ error: { message: 'bad gateway' } }),
+    JSON.stringify({ id: 'missing-choices' }),
+    JSON.stringify({ choices: [{ message: { content: '   ' } }] }),
+  ]
+  try {
+    for (const body of bad) {
+      globalThis.fetch = (async () => new Response(body, { status: 200 })) as typeof fetch
+      const openai = await openaiAdapter.completeChat({ entry: entry(), messages: [{ role: 'user', content: 'q' }] })
+      assert.equal(openai.ok, false, body)
+      if (!openai.ok) assert.equal(openai.status, 200)
+    }
+    for (const body of [
+      '<html>gateway</html>',
+      JSON.stringify({ type: 'error', error: { message: 'bad' } }),
+      JSON.stringify({ id: 'missing-content' }),
+      JSON.stringify({ content: [{ type: 'text', text: '  ' }] }),
+    ]) {
+      globalThis.fetch = (async () => new Response(body, { status: 200 })) as typeof fetch
+      const anthropic = await anthropicAdapter.completeChat({
+        entry: entry({ protocol: 'anthropic-messages', baseUrl: 'https://api.anthropic.com/v1' }),
+        messages: [{ role: 'user', content: 'q' }],
+      })
+      assert.equal(anthropic.ok, false, body)
+      if (!anthropic.ok) assert.equal(anthropic.status, 200)
+    }
+  } finally {
+    globalThis.fetch = original
+  }
+})
+
+test('listModels 非 JSON/error/缺数组明确抛错，Anthropic 支持分页', async () => {
+  const original = globalThis.fetch
+  try {
+    for (const body of ['<html>bad</html>', JSON.stringify({ error: 'denied' }), JSON.stringify({ items: [] })]) {
+      globalThis.fetch = (async () => new Response(body, { status: 200 })) as typeof fetch
+      await assert.rejects(
+        openaiAdapter.listModels({ baseUrl: 'https://example.com/v1', apiKey: 'k' }),
+        /JSON|error|data\/models/,
+      )
+    }
+    const urls: string[] = []
+    globalThis.fetch = (async (input: unknown) => {
+      urls.push(String(input))
+      if (urls.length === 1) {
+        return new Response(JSON.stringify({ data: [{ id: 'claude-a', display_name: 'Claude A' }], has_more: true, last_id: 'claude-a' }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ data: [{ id: 'claude-b' }, { id: 'claude-a' }], has_more: false }), { status: 200 })
+    }) as typeof fetch
+    const models = await anthropicAdapter.listModels({ baseUrl: 'https://api.anthropic.com', apiKey: 'k' })
+    assert.deepEqual(models.map((model) => model.id), ['claude-a', 'claude-b'])
+    assert.equal(urls[0], 'https://api.anthropic.com/v1/models')
+    assert.equal(urls[1], 'https://api.anthropic.com/v1/models?after_id=claude-a&limit=1000')
   } finally {
     globalThis.fetch = original
   }

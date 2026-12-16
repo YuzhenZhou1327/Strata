@@ -1,7 +1,8 @@
 {
   "name": "strata-desktop",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.5.0",
+  "description": "Strata 跬步桌面应用（Electron 封装，内置 PostgreSQL 与本地服务）",
   "type": "module",
   "main": "build/main.mjs",
   "scripts": {

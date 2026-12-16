@@ -19,6 +19,7 @@ import { exportRoute } from './routes/export'
 import { reportsRoute } from './routes/reports'
 import { settingsRoute } from './routes/settings'
 import { loadSettings } from './settings/store'
+import { API_HOSTNAME } from './serverConfig'
 
 // 桌面主进程注入系统代理（HTTPS_PROXY）时让 AI 上游请求走代理；
 // NO_PROXY 由主进程带上（本地 127.0.0.1 回环不走代理）。
@@ -94,6 +95,6 @@ await migrate(db, { migrationsFolder })
 await loadSettings()
 
 const port = Number(process.env.PORT ?? 3001)
-serve({ fetch: app.fetch, port }, (info) => {
-  console.log(`api listening on :${info.port}`)
+serve({ fetch: app.fetch, port, hostname: API_HOSTNAME }, (info) => {
+  console.log(`api listening on http://${API_HOSTNAME}:${info.port}`)
 })

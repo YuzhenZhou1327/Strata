@@ -242,7 +242,8 @@ export async function createChatStream(input: ChatInput, downstreamSignal?: Abor
             signal: AbortSignal.any([controller.signal, AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)]),
           })
           for await (const chunk of upstream) {
-            if (chunk.usage) usage = chunk.usage
+            // usage=false 的模型不依赖上游用量字段：即使网关顺手返回也不采用，统一走保守预留结算。
+            if (chunk.usage && modelConfig.capabilities.usage) usage = chunk.usage
             if (chunk.deltaReasoning) reasoning += chunk.deltaReasoning
             if (chunk.deltaContent) {
               answer += chunk.deltaContent

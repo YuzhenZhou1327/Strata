@@ -56,6 +56,12 @@ export function ReportCard({ refreshKey, basisSignal = 0, onOpenReport }: Props)
   }, [load, refreshKey])
 
   useEffect(() => {
+    const onSettingsSaved = () => void load()
+    window.addEventListener('strata:settings-saved', onSettingsSaved)
+    return () => window.removeEventListener('strata:settings-saved', onSettingsSaved)
+  }, [load])
+
+  useEffect(() => {
     if (!state?.generating) return
     const timer = setInterval(() => void load(), 2000)
     return () => clearInterval(timer)
@@ -189,9 +195,9 @@ export function ReportCard({ refreshKey, basisSignal = 0, onOpenReport }: Props)
       )}
 
       {!state.resumeAvailable && <p className="mt-3 text-xs text-destructive">当前简历为空，请先在偏好设置中填写个人背景。</p>}
-      {!state.modelConfigured && <p className="mt-3 text-xs text-amber-700">生成不可用：请在服务器环境变量中配置 MOONSHOT_API_KEY 后重启 API。</p>}
+      {!state.modelConfigured && <p className="mt-3 text-xs text-amber-700">生成不可用：请在 设置 → AI 设置 配置可用的简历报告模型并保存。</p>}
       {(state.budget.exhausted || state.dailyUsed >= state.dailyLimit) && <p className="mt-3 text-xs text-amber-700">{state.budget.exhausted ? '今日模型预算已用完，历史报告仍可查看。' : '今日报告生成／更新已达 3 次。'}</p>}
-      {latestFailure && <p className="mt-3 text-xs text-destructive">最近一次任务{latestFailure.errorCode === 'MODEL_NOT_CONFIGURED' ? '因 Kimi Key 未配置而失败，未产生模型调用' : latestFailure.status === 'canceled' ? '已取消' : latestFailure.status === 'truncated' ? '因输出上限被截断' : '失败'}；上一份成功报告不受影响。</p>}
+      {latestFailure && <p className="mt-3 text-xs text-destructive">最近一次任务{latestFailure.errorCode === 'MODEL_NOT_CONFIGURED' ? '因简历报告模型未配置而失败，未产生模型调用；请在 设置 → AI 设置 配置可用的简历报告模型并保存' : latestFailure.status === 'canceled' ? '已取消' : latestFailure.status === 'truncated' ? '因输出上限被截断' : '失败'}；上一份成功报告不受影响。</p>}
       {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
 
       {historyOpen && (

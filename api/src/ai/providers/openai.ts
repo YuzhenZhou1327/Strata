@@ -41,10 +41,25 @@ function headers(entry: ChatRequest['entry'], sessionKey?: string) {
 interface OpenAiPayload {
   choices?: {
     delta?: { content?: string; reasoning_content?: string }
-    message?: { content?: string; reasoning_content?: string }
+    message?: { content?: string | { type?: string; text?: string }[] | null; reasoning_content?: string | null }
     finish_reason?: string | null
   }[]
   usage?: unknown
+  error?: unknown
+}
+
+const LIST_MODELS_TIMEOUT_MS = 20_000
+
+function textOf(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value)) {
+    return value.map((part) => (part && typeof part === 'object' && typeof part.text === 'string' ? part.text : '')).join('')
+  }
+  return ''
+}
+
+function invalidBody(status: number, bodyText: string, reason: string): CompletionOutcome {
+  return { ok: false, status, bodySnippet: `${reason}: ${bodyText.slice(0, 180)}` }
 }
 
 export const openaiAdapter: ProviderAdapter = {
@@ -93,16 +108,23 @@ export const openaiAdapter: ProviderAdapter = {
     if (!resp.ok) return { ok: false, status: resp.status, bodySnippet: bodyText.slice(0, 200) }
     let payload: OpenAiPayload
     try {
-      payload = JSON.parse(bodyText) as OpenAiPayload
+      const parsed: unknown = JSON.parse(bodyText)
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return invalidBody(resp.status, bodyText, '响应不是 JSON 对象')
+      payload = parsed as OpenAiPayload
     } catch {
-      payload = {}
+      return invalidBody(resp.status, bodyText, 'HTTP 200 响应不是有效 JSON')
     }
+    if (payload.error) return invalidBody(resp.status, bodyText, '上游返回 error')
+    if (!Array.isArray(payload.choices) || payload.choices.length === 0) return invalidBody(resp.status, bodyText, '响应缺少 choices')
     const message = payload.choices?.[0]?.message
+    if (!message || typeof message !== 'object') return invalidBody(resp.status, bodyText, '响应缺少 message')
+    const content = textOf(message.content)
+    if (!content.trim()) return invalidBody(resp.status, bodyText, '响应缺少有效内容')
     return {
       ok: true,
       result: {
-        content: message?.content ?? '',
-        reasoning: message?.reasoning_content ?? '',
+        content,
+        reasoning: typeof message.reasoning_content === 'string' ? message.reasoning_content : '',
         finishReason: payload.choices?.[0]?.finish_reason ?? null,
         usage: usageFromOpenAI(payload),
       },
@@ -112,10 +134,21 @@ export const openaiAdapter: ProviderAdapter = {
   async listModels(input: ListModelsInput) {
     const resp = await fetch(`${trimSlash(input.baseUrl)}/models`, {
       headers: { Authorization: `Bearer ${input.apiKey}`, ...resolveDynamicHeaders(input.defaultHeaders, undefined) },
+      signal: input.signal ?? AbortSignal.timeout(LIST_MODELS_TIMEOUT_MS),
     })
     if (!resp.ok) throw new Error(`HTTP_${resp.status}: ${(await resp.text().catch(() => '')).slice(0, 200)}`)
-    const body = (await resp.json().catch(() => ({}))) as { data?: unknown[]; models?: unknown[] }
-    const list = body.data ?? body.models ?? []
+    const bodyText = await resp.text()
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(bodyText)
+    } catch {
+      throw new Error(`模型列表响应不是有效 JSON: ${bodyText.slice(0, 160)}`)
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('模型列表响应不是 JSON 对象')
+    const body = parsed as { data?: unknown; models?: unknown; error?: unknown }
+    if (body.error) throw new Error(`上游返回 error: ${JSON.stringify(body.error).slice(0, 160)}`)
+    const list = Array.isArray(body.data) ? body.data : Array.isArray(body.models) ? body.models : null
+    if (!list) throw new Error('模型列表响应缺少 data/models 数组')
     return list.map(toModelInfo).filter((item): item is NonNullable<typeof item> => item !== null)
   },
 }

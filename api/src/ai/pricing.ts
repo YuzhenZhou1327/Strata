@@ -27,9 +27,12 @@ export function modelEnvKey(model: string): string {
   return model.replace(/[^A-Za-z0-9]/g, '_').replace(/_/g, '_').toUpperCase()
 }
 
-/** 设置中心的目录内价格优先；目录没有再看 AI_PRICE_* env（兼容旧部署）；都没有则 null（保守计费）。 */
-export function modelPrices(model: string, env: NodeJS.ProcessEnv = process.env): ModelPrices | null {
-  const catalogPricing = settingsPricingForModel(model)
+/**
+ * 设置中心的目录内价格优先；传了 provider 时只认该服务商下同名模型的价格，
+ * 不会把另一个服务商的同名模型价格套用过来。目录没有再看 AI_PRICE_* env（兼容旧部署）；都没有则 null。
+ */
+export function modelPrices(model: string, env: NodeJS.ProcessEnv = process.env, providerId?: string): ModelPrices | null {
+  const catalogPricing = settingsPricingForModel(model, providerId)
   if (catalogPricing) return catalogPricing
   const key = modelEnvKey(model)
   const read = (name: string) => env[`AI_PRICE_${key}_${name}_CNY_PER_MTOK`]?.trim()
@@ -43,8 +46,9 @@ export function modelPrices(model: string, env: NodeJS.ProcessEnv = process.env)
   return Object.values(prices).every(Boolean) ? (prices as ModelPrices) : null
 }
 
-function settingsPricingForModel(model: string): ModelPrices | null {
+function settingsPricingForModel(model: string, providerId?: string): ModelPrices | null {
   for (const provider of getSettings().ai.providers) {
+    if (providerId !== undefined && provider.id !== providerId) continue
     for (const entry of provider.models) {
       if (entry.model !== model || !entry.pricing) continue
       const pricing: ModelPrices = {
@@ -61,8 +65,8 @@ function settingsPricingForModel(model: string): ModelPrices | null {
 }
 
 /** 目录内是否为该模型配置了完整价格（供目录展示与预算提示使用）。 */
-export function pricingConfiguredForModel(model: string): boolean {
-  return settingsPricingForModel(model) !== null
+export function pricingConfiguredForModel(model: string, provider?: string): boolean {
+  return settingsPricingForModel(model, provider) !== null
 }
 
 function decimalToScaled(value: string): bigint {

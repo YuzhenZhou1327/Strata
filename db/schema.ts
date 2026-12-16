@@ -29,6 +29,8 @@ export const jobs = pgTable('jobs', {
   source: text('source').notNull(),
   sourceUrl: text('source_url').notNull(),
   description: text('description'),
+  /** 采集时从列表页结构化字段提取的最低经验要求；0=不限/应届，NULL=未知（展示/重算时从 JD 回退解析）。 */
+  minExperienceYears: integer('min_experience_years'),
   postedAt: date('posted_at'),
   collectedAt: timestamp('collected_at', { withTimezone: true }).notNull().defaultNow(),
   lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),

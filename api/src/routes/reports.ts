@@ -11,8 +11,8 @@ import {
 function reportError(error: unknown) {
   const code = error instanceof Error ? error.message : 'REPORT_ERROR'
   const messages: Record<string, string> = {
-    FEATURE_DISABLED: '简历方向报告功能未启用',
-    MODEL_NOT_CONFIGURED: '尚未配置 Kimi API Key，请先在服务器环境变量中配置后重启 API',
+    FEATURE_DISABLED: '简历报告功能未启用，请先在“设置 → AI 设置”开启 AI 功能并保存',
+    MODEL_NOT_CONFIGURED: '尚未配置可用的简历报告模型，请前往“设置 → AI 设置”配置可用的简历报告模型并保存',
     NO_INTERESTED_JOBS: '还没有有效的感兴趣岗位',
     RESUME_REQUIRED: '请先填写当前简历（个人背景）',
     REPORT_BUSY: '已有报告生成任务进行中',

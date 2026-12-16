@@ -9,7 +9,7 @@ testUrl.pathname = '/strata_m5_test'
 process.env.DATABASE_URL = testUrl.toString()
 process.env.MOONSHOT_API_KEY = 'fake-key'
 process.env.MOONSHOT_MODEL = 'fake-report'
-process.env.RESUME_STRATEGY_ENABLED = 'true'
+process.env.AI_CHAT_ENABLED = 'true'
 process.env.AI_BUDGET_ENFORCE = 'true'
 for (const name of ['INPUT', 'OUTPUT', 'CACHE_HIT', 'CACHE_WRITE_5M', 'CACHE_WRITE_1H']) {
   process.env[`AI_PRICE_FAKE_REPORT_${name}_CNY_PER_MTOK`] = '1'
@@ -403,6 +403,29 @@ test('报告 Key 缺失直接拒绝，不发请求、不创建失败任务且不
   assert.equal(status.reservedCny, '0.000000')
 })
 
+test('AI 开关关闭时报告状态关闭、生成直接 FEATURE_DISABLED：不调用模型、不建任务、不扣预算', async () => {
+  const { getBudgetStatus } = await import('./budget')
+  process.env.AI_CHAT_ENABLED = 'false'
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    throw new Error('AI 关闭后不应调用上游')
+  }
+  try {
+    const state = await reportState()
+    assert.equal(state.enabled, false)
+    await assert.rejects(generateReport(), /FEATURE_DISABLED/)
+    assert.equal(calls, 0)
+    assert.equal((await db.select().from(schema.resumeStrategyReports)).length, 0)
+    assert.equal((await db.select().from(schema.modelUsageRequests)).length, 0)
+    const status = await getBudgetStatus()
+    assert.equal(status.spentCny, '0.000000')
+    assert.equal(status.reservedCny, '0.000000')
+  } finally {
+    process.env.AI_CHAT_ENABLED = 'true'
+  }
+})
+
 test('报告预留后请求前本地失败，完全释放且仅有一个终态台账', async () => {
   const { getBudgetStatus } = await import('./budget')
   await db.execute(sql`
@@ -480,4 +503,46 @@ test('报告成功按真实 usage 结算一次并释放多余预留', async () =
   const status = await getBudgetStatus()
   assert.equal(status.spentCny, rows[0].actualAmount)
   assert.equal(status.reservedCny, '0.000000')
+})
+
+test('不同服务商同名上游模型：报告按 reportModelId 选择 provider，请求与计费不串到首个同名模型', async () => {
+  const { updateAiSettings, resetSettingsCache } = await import('../settings/store')
+  const { aiSettingsSchema } = await import('../settings/schema')
+  const caps = { streaming: true, usage: true, reasoning: false, jsonSchema: false, maxTokensField: 'max_completion_tokens' as const }
+  const priced = (input: number) => ({ input, output: input, cacheHit: input, cacheWrite5m: input, cacheWrite1h: input })
+  const configured = aiSettingsSchema.parse({
+    enabled: true,
+    defaultModelId: 'model-a',
+    reportModelId: 'model-b',
+    dailyBudgetCny: 2,
+    budgetEnforce: false,
+    providers: [{
+      id: 'provider-a', label: 'A', protocol: 'openai-completions', baseUrl: 'https://a.example/v1', apiKey: 'key-a', enabled: true,
+      models: [{ id: 'model-a', label: 'A', model: 'shared-report', maxCompletionTokens: 1000, capabilities: caps, pricing: priced(1) }],
+    }, {
+      id: 'provider-b', label: 'B', protocol: 'openai-completions', baseUrl: 'https://b.example/v1', apiKey: 'key-b', enabled: true,
+      models: [{ id: 'model-b', label: 'B', model: 'shared-report', maxCompletionTokens: 1000, capabilities: caps, pricing: priced(3) }],
+    }],
+  })
+  await updateAiSettings(configured)
+  try {
+    const calls: { url: string; auth: string; model: string }[] = []
+    globalThis.fetch = (async (input, init) => {
+      const headers = init?.headers as Record<string, string>
+      const body = JSON.parse(String(init?.body))
+      calls.push({ url: String(input), auth: headers.Authorization, model: body.model })
+      return upstream(fakeReport())
+    }) as typeof fetch
+    const created = await generateReport()
+    const done = await waitFor(created.report.id, 'done')
+    assert.equal(done.model, 'shared-report')
+    assert.deepEqual(calls, [{ url: 'https://b.example/v1/chat/completions', auth: 'Bearer key-b', model: 'shared-report' }])
+    const [usage] = await db.select().from(schema.modelUsageRequests)
+    assert.equal(usage.provider, 'provider-b')
+    assert.equal(usage.model, 'shared-report')
+    // 100 input + 50 output，provider-b 单价 3 元/M：0.000450；若误用 provider-a 的 1 元/M 会得到 0.000150
+    assert.equal(usage.actualAmount, '0.000450')
+  } finally {
+    resetSettingsCache()
+  }
 })

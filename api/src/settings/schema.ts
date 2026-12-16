@@ -2,13 +2,27 @@
 // 所有用户可配置项放这里，桌面与开发环境的唯一事实来源；.env 仅作为首次引导。
 import { z } from 'zod'
 
+/** 金额（元）：有限、非负、最多 6 位小数；与运行时十进制微元解析保持一致，避免保存成功但调用时 500。 */
+const hasAtMostSixDecimals = (value: number) => /^\d+(?:\.\d{1,6})?$/.test(String(value))
+export const moneyAmountSchema = z
+  .number()
+  .finite()
+  .nonnegative()
+  .refine(hasAtMostSixDecimals, { message: '必须是最多 6 位小数的非负数字' })
+export const dailyBudgetSchema = z
+  .number()
+  .finite()
+  .nonnegative()
+  .max(10000)
+  .refine(hasAtMostSixDecimals, { message: '必须是不超过 10000 且最多 6 位小数的非负数字' })
+
 /** 单价：人民币元 / 百万 token。五项齐全才参与精确计费，缺失则按保守估算（预留即结算）。 */
 export const modelPricingSchema = z.object({
-  input: z.number().min(0),
-  output: z.number().min(0),
-  cacheHit: z.number().min(0),
-  cacheWrite5m: z.number().min(0),
-  cacheWrite1h: z.number().min(0),
+  input: moneyAmountSchema,
+  output: moneyAmountSchema,
+  cacheHit: moneyAmountSchema,
+  cacheWrite5m: moneyAmountSchema,
+  cacheWrite1h: moneyAmountSchema,
 })
 export type ModelPricing = z.infer<typeof modelPricingSchema>
 
@@ -53,9 +67,32 @@ export const aiSettingsSchema = z.object({
   /** 评分与简历报告不指定时回落 defaultModelId。 */
   scoringModelId: z.string().nullable().default(null),
   reportModelId: z.string().nullable().default(null),
-  dailyBudgetCny: z.number().min(0).max(10000).default(2),
+  dailyBudgetCny: dailyBudgetSchema.default(2),
   budgetEnforce: z.boolean().default(false),
   providers: z.array(providerSettingSchema).default([]),
+}).superRefine((settings, ctx) => {
+  const providerIds = new Set<string>()
+  const modelIds = new Set<string>()
+  settings.providers.forEach((provider, providerIndex) => {
+    if (providerIds.has(provider.id)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['providers', providerIndex, 'id'],
+        message: `服务商 id 重复：${provider.id}`,
+      })
+    }
+    providerIds.add(provider.id)
+    provider.models.forEach((model, modelIndex) => {
+      if (modelIds.has(model.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['providers', providerIndex, 'models', modelIndex, 'id'],
+          message: `模型 id 重复：${model.id}`,
+        })
+      }
+      modelIds.add(model.id)
+    })
+  })
 })
 export type AiSettings = z.infer<typeof aiSettingsSchema>
 
@@ -102,7 +139,9 @@ function envPricesFor(model: string): ModelPricing | null {
     cacheWrite5m: Number(raw.cacheWrite5m),
     cacheWrite1h: Number(raw.cacheWrite1h),
   }
-  return Object.values(parsed).every((value) => Number.isFinite(value) && value >= 0) ? parsed : null
+  // env 旧配置也受与设置中心相同的精度/范围约束；非法价格按未配置处理，不能让启动引导崩溃。
+  const validated = modelPricingSchema.safeParse(parsed)
+  return validated.success ? validated.data : null
 }
 
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || 'provider'
@@ -127,7 +166,6 @@ export function aiSettingsFromEnv(): AiSettings {
   const moonshotKey = process.env.MOONSHOT_API_KEY?.trim() ?? ''
   const providers: ProviderSetting[] = []
   const seenModelIds = new Set<string>()
-  const seenModels = new Set<string>()
 
   if (moonshotKey) {
     const moonshotModel = process.env.MOONSHOT_MODEL || 'kimi-k3.1-pro'
@@ -149,7 +187,6 @@ export function aiSettingsFromEnv(): AiSettings {
     providers.push(moonshot)
     for (const model of moonshot.models) {
       seenModelIds.add(model.id)
-      seenModels.add(model.model)
     }
   }
 
@@ -174,20 +211,26 @@ export function aiSettingsFromEnv(): AiSettings {
         }),
       })).parse(JSON.parse(raw))
       const idCount = new Map<string, number>()
+      const usedProviderIds = new Set(providers.map((provider) => provider.id))
       for (const entry of legacy) {
         if (!entry.enabled) continue
-        if (seenModelIds.has(entry.id) || seenModels.has(entry.model)) continue
+        if (seenModelIds.has(entry.id)) continue
         const apiKey = process.env[entry.apiKeyEnv] ?? ''
         seenModelIds.add(entry.id)
-        seenModels.add(entry.model)
         const groupKey = `${slug(entry.provider)}@${entry.baseUrl}`
         let group = providers.find((p) => `${p.id}@${p.baseUrl}` === groupKey)
         if (!group) {
           const baseId = slug(entry.provider)
-          const count = (idCount.get(baseId) ?? 0) + 1
+          let count = idCount.get(baseId) ?? 0
+          let id: string
+          do {
+            count += 1
+            id = count === 1 ? baseId : `${baseId}-${count}`
+          } while (usedProviderIds.has(id))
           idCount.set(baseId, count)
+          usedProviderIds.add(id)
           group = providerSettingSchema.parse({
-            id: count === 1 ? baseId : `${baseId}-${count}`,
+            id,
             label: entry.provider,
             protocol: 'openai-completions',
             baseUrl: entry.baseUrl,
@@ -211,7 +254,9 @@ export function aiSettingsFromEnv(): AiSettings {
   }
 
   const budgetRaw = process.env.AI_DAILY_BUDGET_CNY?.trim()
-  const budget = Number(budgetRaw)
+  // 注意 Number('') === 0：未配置或空串必须回落默认预算，不能把预算误设为 0。
+  const budget = budgetRaw ? Number(budgetRaw) : Number.NaN
+  const parsedBudget = dailyBudgetSchema.safeParse(budget)
   const firstModelId = providers[0]?.models[0]?.id ?? null
   return aiSettingsSchema.parse({
     enabled: envBool('AI_CHAT_ENABLED'),
@@ -219,7 +264,7 @@ export function aiSettingsFromEnv(): AiSettings {
     scoringModelId: null,
     reportModelId: null,
     // 0 是合法值：预算归零即全面熔断；仅非数字/负数时回落默认 2。
-    dailyBudgetCny: Number.isFinite(budget) && budget >= 0 ? budget : 2,
+    dailyBudgetCny: parsedBudget.success ? parsedBudget.data : 2,
     budgetEnforce: envBool('AI_BUDGET_ENFORCE'),
     providers,
   })

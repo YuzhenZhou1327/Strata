@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Check, Database, Download, Info, RotateCcw, Settings, Sparkles } from 'lucide-react'
 import { LogoMark } from '@/components/LogoMark'
 import { AiSettingsGroup } from '@/components/settings/AiSettingsGroup'
@@ -18,24 +18,53 @@ const groups = [
   { id: 'about', label: '关于', icon: Info },
 ] as const
 
-type GroupId = (typeof groups)[number]['id']
+export type SettingsGroup = (typeof groups)[number]['id']
 
 function exportDate() {
   const now = new Date()
   return `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`
 }
 
-export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function SettingsDialog({
+  open,
+  onOpenChange,
+  initialGroup = 'workbench',
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  initialGroup?: SettingsGroup
+}) {
   const { settings, updateSettings, applyPreset, resetSettings } = useWorkbench()
-  const [group, setGroup] = useState<GroupId>('workbench')
+  const [group, setGroup] = useState<SettingsGroup>('workbench')
   const [exporting, setExporting] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
+  const dirtyGroups = useRef({ ai: false, data: false })
+  const setAiDirty = useCallback((dirty: boolean) => { dirtyGroups.current.ai = dirty }, [])
+  const setDataDirty = useCallback((dirty: boolean) => { dirtyGroups.current.data = dirty }, [])
+  const hasUnsavedDraft = () => dirtyGroups.current.ai || dirtyGroups.current.data
 
   useEffect(() => {
-    if (!open) return
-    setGroup('workbench')
+    if (!open) {
+      dirtyGroups.current = { ai: false, data: false }
+      return
+    }
+    dirtyGroups.current = { ai: false, data: false }
+    setGroup(initialGroup)
     setMessage(null)
-  }, [open])
+  }, [open, initialGroup])
+
+  const requestGroupChange = (next: SettingsGroup) => {
+    if (next === group) return
+    if (hasUnsavedDraft() && !window.confirm('当前设置有未保存的修改，切换分组后这些修改将丢失。确定放弃并切换吗？')) return
+    dirtyGroups.current = { ai: false, data: false }
+    setGroup(next)
+  }
+
+  const requestOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && hasUnsavedDraft() && !window.confirm('当前设置有未保存的修改，关闭后这些修改将丢失。确定放弃并关闭吗？')) return
+    dirtyGroups.current = { ai: false, data: false }
+    onOpenChange(nextOpen)
+  }
 
   const exportData = async () => {
     setExporting(true)
@@ -61,7 +90,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   const visibleHomes = (Object.keys(settings.modules) as ModuleId[]).filter((id) => settings.modules[id])
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={requestOpenChange}>
       <DialogContent className="flex h-[min(720px,90dvh)] max-w-3xl flex-col gap-0 overflow-hidden p-0 sm:max-w-3xl max-sm:h-dvh max-sm:max-w-none max-sm:rounded-none">
         <DialogHeader className="shrink-0 border-b px-6 py-5 pr-12">
           <DialogTitle className="text-lg">设置</DialogTitle>
@@ -74,7 +103,7 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
                 key={item.id}
                 type="button"
                 className={cn('flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm max-sm:px-2', group === item.id ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground hover:bg-card/60')}
-                onClick={() => setGroup(item.id)}
+                onClick={() => requestGroupChange(item.id)}
               >
                 <item.icon className="size-4 shrink-0" />{item.label}
               </button>
@@ -127,18 +156,18 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             )}
             {group === 'data' && (
               <div className="space-y-5">
-                <div><h3 className="font-semibold">数据管理</h3><p className="mt-1 text-sm text-muted-foreground">数据存在你自己的服务器上，可以随时导出带走</p></div>
+                <div><h3 className="font-semibold">数据管理</h3><p className="mt-1 text-sm text-muted-foreground">数据保存在本机用户目录，可随时导出带走</p></div>
                 <section className="rounded-lg border p-4">
                   <h4 className="text-sm font-medium">全量数据导出</h4>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">导出岗位、反馈、偏好、项目、问题、灵感、会话与简历方向报告。附件仅保留名称、大小和 MIME 元信息，不包含文件本体。</p>
                   <Button className="mt-4" onClick={() => void exportData()} disabled={exporting}><Download />{exporting ? '正在导出…' : '导出 JSON'}</Button>
                   {message && <p role="status" className="mt-3 text-xs text-muted-foreground">{message}</p>}
                 </section>
-                <CollectorSettingsSection />
+                <CollectorSettingsSection onDirtyChange={setDataDirty} />
                 <section className="rounded-lg border bg-muted/50 p-4 opacity-70"><h4 className="text-sm font-medium">回收站 · 规划中</h4><p className="mt-1 text-xs text-muted-foreground">暂不提供恢复已删除内容的功能。</p></section>
               </div>
             )}
-            {group === 'ai' && <AiSettingsGroup />}
+            {group === 'ai' && <AiSettingsGroup onDirtyChange={setAiDirty} />}
             {group === 'about' && (
               <div className="space-y-5">
                 <div className="strata-rail w-fit rounded-lg bg-sidebar px-4 py-3"><LogoMark /><p className="mt-1 text-xs text-muted-foreground">不积跬步，无以至千里。</p></div>
