@@ -27,8 +27,8 @@ jobs:
             artifact: Strata-Windows
             args: --win
             asset_glob: desktop/release/Strata-Setup-*.exe
-          # macos-26 是当前 GitHub 托管的 Apple Silicon (arm64) 稳定镜像；macos-14 已退役，macos-15 高峰排队经常超过 15 分钟。
-          - os: macos-26
+          # xcode-27 是 GitHub 托管的 Apple Silicon (arm64) 镜像；macos-14 已退役，macos-15/26 公共队列高峰常排队超过 15 分钟。
+          - os: xcode-27
             artifact: Strata-macOS-arm64
             args: --mac --arm64
             asset_glob: desktop/release/Strata-*-arm64.dmg
