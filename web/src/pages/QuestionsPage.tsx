@@ -391,12 +391,12 @@ export default function QuestionsPage() {
                         {question.linkedMaterialId ? (
                           <span className="flex items-center gap-1 text-muted-foreground">
                             <Link2 className="size-3" />
-                            已关联故事
+                            已关联项目
                           </span>
                         ) : (
                           <span className="flex items-center gap-1 text-amber-700">
                             <Link2 className="size-3" />
-                            未关联故事
+                            未关联项目
                           </span>
                         )}
                       </span>
@@ -604,7 +604,7 @@ export default function QuestionsPage() {
                     <div>
                       <label className="mb-1.5 flex items-center gap-1 text-xs font-medium text-slate-500">
                         <Link2 className="size-3.5" />
-                        关联素材故事
+                        关联素材项目
                       </label>
                       <Select
                         value={draft.linkedMaterialId}
@@ -618,14 +618,14 @@ export default function QuestionsPage() {
                         >
                           <SelectValue>
                             {(value: string) => {
-                              if (value === NONE) return '未关联 · 选择一个故事支撑回答'
+                              if (value === NONE) return '未关联 · 选择一个项目支撑回答'
                               const material = materials.find((item) => item.id === value)
                               return material ? `${material.project} · ${material.title}` : '未关联'
                             }}
                           </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value={NONE}>未关联 · 选择一个故事支撑回答</SelectItem>
+                          <SelectItem value={NONE}>未关联 · 选择一个项目支撑回答</SelectItem>
                           {materials.map((material) => (
                             <SelectItem key={material.id} value={material.id}>
                               {material.project} · {material.title}
@@ -691,7 +691,7 @@ export default function QuestionsPage() {
         </div>
       </section>
       <p className="mt-3 text-xs text-muted-foreground">
-        修改保存在问题库；关联的故事可在项目库中继续维护。
+        修改保存在问题库；关联的项目可在项目库中继续维护。
       </p>
 
       <QuestionForm
@@ -714,7 +714,7 @@ export default function QuestionsPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>确认删除这个问题？</AlertDialogTitle>
             <AlertDialogDescription>
-              「{deleting?.question}」删除后不可恢复，其与故事的关联关系随之消失。
+              「{deleting?.question}」删除后不可恢复，其与项目的关联关系随之消失。
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && <p role="alert" className="text-sm text-destructive">{deleteError}</p>}

@@ -42,6 +42,15 @@ function now() {
   return new Date().toISOString()
 }
 
+function readImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(new Error('图片读取失败'))
+    reader.readAsDataURL(file)
+  })
+}
+
 function simulateCollection(): CollectionRun {
   const id = '10000000-0000-4000-8000-000000000006'
   const exists = state.jobs.some((job) => job.id === id)
@@ -317,10 +326,31 @@ async function handle(request: Request): Promise<Response> {
     persist()
     return json(saved, existing ? 200 : 201)
   }
+  match = path.match(/^\/inspirations\/([^/]+)\/assets$/)
+  if (match && method === 'POST') {
+    const form = await request.formData()
+    const file = form.get('file')
+    if (!(file instanceof File)) return json({ error: '请选择图片文件' }, 400)
+    if (file.size > 2 * 1024 * 1024) return json({ error: 'Demo 图片最大 2 MB' }, 413)
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) return json({ error: '仅支持 PNG、JPEG、WebP 或 GIF 图片' }, 400)
+    const key = `${match[1]}/${crypto.randomUUID()}.${file.name.split('.').pop() ?? 'png'}`
+    state.inspirationAssets[key] = await readImage(file)
+    persist()
+    return json({ url: `/api/inspirations/${match[1]}/assets/${key.split('/')[1]}` }, 201)
+  }
+  match = path.match(/^\/inspirations\/([^/]+)\/assets\/([^/]+)$/)
+  if (match && method === 'GET') {
+    const dataUrl = state.inspirationAssets[`${match[1]}/${match[2]}`]
+    if (!dataUrl) return json({ error: 'image not found' }, 404)
+    return originalFetch(dataUrl)
+  }
   match = path.match(/^\/inspirations\/([^/]+)$/)
   if (match && method === 'GET') return json(state.inspirations.find((inspiration) => inspiration.id === match![1]) ?? null)
   if (match && method === 'DELETE') {
     state.inspirations = state.inspirations.filter((inspiration) => inspiration.id !== match![1])
+    for (const key of Object.keys(state.inspirationAssets)) {
+      if (key.startsWith(`${match[1]}/`)) delete state.inspirationAssets[key]
+    }
     persist()
     return json({ ok: true })
   }

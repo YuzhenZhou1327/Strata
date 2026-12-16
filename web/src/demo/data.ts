@@ -25,6 +25,7 @@ export interface DemoState {
   reportSnapshots: Record<string, ReportSnapshot[]>
   reportSelection: AIConversation['contextSelection']
   attachments: Record<string, Record<string, string>>
+  inspirationAssets: Record<string, string>
 }
 
 function score(final: number, highlight = '岗位职责与关注的产品方向相关。'): JobWithStatus['score'] {
@@ -173,5 +174,6 @@ export function createDemoState(): DemoState {
     reportSnapshots: {},
     reportSelection: { includePreferences: true, resumeId: DEMO_IDS.resume, materialIds: [DEMO_IDS.material], jobIds: [] },
     attachments: { [DEMO_IDS.material]: files },
+    inspirationAssets: {},
   })
 }

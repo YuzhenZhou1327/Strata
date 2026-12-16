@@ -412,6 +412,7 @@ export default function InspirationsPage() {
           {Object.values(drafts).map((draft) => (
             <div key={`${draft.id}:${draft.editorRevision ?? 0}`} className={cn('mx-auto flex h-full min-h-0 w-full max-w-[808px] flex-col px-6 py-8', selectedId !== draft.id && 'hidden')}>
               <InspirationEditor
+                inspirationId={draft.id}
                 title={draft.title}
                 content={draft.content}
                 state={draft.state}

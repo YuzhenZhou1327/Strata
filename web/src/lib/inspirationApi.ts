@@ -33,3 +33,9 @@ export function saveInspiration(input: {
 export function deleteInspiration(id: string): Promise<{ ok: boolean }> {
   return request(`/inspirations/${id}`, { method: 'DELETE' })
 }
+
+export async function uploadInspirationAsset(inspirationId: string, file: File): Promise<{ url: string }> {
+  const form = new FormData()
+  form.append('file', file)
+  return request(`/inspirations/${inspirationId}/assets`, { method: 'POST', body: form })
+}

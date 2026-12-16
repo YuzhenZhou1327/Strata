@@ -135,12 +135,12 @@ export function SaveAIReplyDialog({ message, targetType, sourceQuestion, materia
               <Input id="save-ai-project" maxLength={100} value={project} onChange={(event) => setProject(event.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="save-ai-title">故事标题 *</Label>
+              <Label htmlFor="save-ai-title">项目标题 *</Label>
               <Input id="save-ai-title" maxLength={200} value={title} onChange={(event) => setTitle(event.target.value)} />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="save-ai-facets">经历标签（逗号分隔）</Label>
-              <Input id="save-ai-facets" placeholder="用于故事方向筛选，可留空" value={facets} onChange={(event) => setFacets(event.target.value)} />
+              <Input id="save-ai-facets" placeholder="用于项目方向筛选，可留空" value={facets} onChange={(event) => setFacets(event.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="save-ai-cap1">能力域</Label>
@@ -158,7 +158,7 @@ export function SaveAIReplyDialog({ message, targetType, sourceQuestion, materia
               <Input id="save-ai-metrics" maxLength={500} placeholder="请只填写你确认真实的成果" value={metrics} onChange={(event) => setMetrics(event.target.value)} />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="save-ai-content">故事正文 *</Label>
+              <Label htmlFor="save-ai-content">项目正文 *</Label>
               <Textarea id="save-ai-content" rows={12} maxLength={30000} value={content} onChange={(event) => setContent(event.target.value)} />
             </div>
           </div>

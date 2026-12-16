@@ -59,7 +59,7 @@ with sync_playwright() as p:
     assert all(item["answerDraft"] and item["linkedMaterialId"] in material_ids for item in assets["questions"])
     assert sorted(job["status"] for job in assets["jobs"]) == ["applied", "interested"] + ["new"] * 6 + ["pass"]
     page.goto(f"{BASE}/materials", wait_until="networkidle")
-    page.get_by_role("button", name="查看故事：搭建多模型任务评测框架", exact=True).click()
+    page.get_by_role("button", name="查看项目：搭建多模型任务评测框架", exact=True).click()
     for name in ("任务评测表.xlsx", "失败样例复盘.pdf"):
         with page.expect_download() as download_info:
             page.get_by_role("button", name=f"下载 {name}", exact=True).click()
@@ -134,7 +134,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="调整上下文", exact=True).click()
     context_dialog = page.get_by_role("dialog", name="本次上下文")
     context_dialog.wait_for()
-    assert context_dialog.get_by_text("素材故事", exact=True).count() == 1
+    assert context_dialog.get_by_text("素材项目", exact=True).count() == 1
     assert context_dialog.get_by_text("求职偏好", exact=True).count() == 1
     context_dialog.get_by_role("button", name="关闭", exact=True).click()
     composer = page.get_by_placeholder("输入问题…")
@@ -167,7 +167,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="调整上下文", exact=True).click()
     context_dialog = page.get_by_role("dialog", name="本次上下文")
     context_dialog.wait_for()
-    assert context_dialog.get_by_text("素材故事", exact=True).count() == 0
+    assert context_dialog.get_by_text("素材项目", exact=True).count() == 0
     context_dialog.get_by_role("button", name="关闭", exact=True).click()
     coverage.append("AI context follows module visibility")
 
@@ -214,7 +214,7 @@ with sync_playwright() as p:
     legacy_seed["inspirations"][0]["version"] = 2
     legacy_seed["questions"].pop(1)
     legacy_seed["preferences"]["keywordsInclude"].append("用户自定义偏好")
-    legacy_seed["materials"][1]["title"] = "用户修改过的项目故事"
+    legacy_seed["materials"][1]["title"] = "用户修改过的项目项目"
     legacy_seed["jobs"][0]["status"] = "interested"
     legacy.add_init_script(f"if (!localStorage.getItem('{DEMO_STORAGE}')) localStorage.setItem('{DEMO_STORAGE}', {json.dumps(json.dumps(legacy_seed))})")
     old_demo = legacy.new_page()
@@ -224,7 +224,7 @@ with sync_playwright() as p:
     assert len(upgraded["questions"]) == 3
     assert upgraded["materials"][0]["project"] == "智能助手质量评测"
     assert len(upgraded["materials"][0]["attachments"]) == 2
-    assert any(item["title"] == "用户修改过的项目故事" for item in upgraded["materials"])
+    assert any(item["title"] == "用户修改过的项目项目" for item in upgraded["materials"])
     assert any(item["title"] == "用户修改过的灵感" and item["version"] == 2 for item in upgraded["inspirations"])
     assert any(job["status"] == "interested" and job["id"] == legacy_seed["jobs"][0]["id"] for job in upgraded["jobs"])
     assert "用户自定义偏好" in upgraded["preferences"]["keywordsInclude"]

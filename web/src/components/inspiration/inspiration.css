@@ -1,0 +1,63 @@
+.inspiration-rich-text ul,
+.inspiration-rich-text ol {
+  padding-left: 1.5rem;
+}
+
+.inspiration-rich-text ul { list-style: disc; }
+.inspiration-rich-text ol { list-style: decimal; }
+.inspiration-rich-text li { margin: 0.25rem 0; }
+.inspiration-rich-text li::marker { color: #0f766e; font-weight: 600; }
+
+.inspiration-rich-text table {
+  display: block;
+  max-width: 100%;
+  margin: 1.25rem 0;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.inspiration-rich-text th,
+.inspiration-rich-text td {
+  min-width: 96px;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid #dce4e7;
+  text-align: left;
+  vertical-align: top;
+}
+
+.inspiration-rich-text th {
+  background: #f0f6f4;
+  color: #174f47;
+  font-weight: 600;
+}
+
+.inspiration-rich-text .selectedCell {
+  background: #e8f3f0;
+}
+
+.inspiration-rich-text .tableWrapper {
+  overflow-x: auto;
+}
+
+.inspiration-rich-text img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 1.25rem 0;
+  border-radius: 0.5rem;
+}
+
+.inspiration-rich-text img.ProseMirror-selectednode {
+  outline: 3px solid #5fa995;
+  outline-offset: 2px;
+}
+
+.inspiration-rich-text code {
+  padding: 0.1em 0.3em;
+  border-radius: 0.25rem;
+  background: #f1f5f9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}

@@ -3,6 +3,8 @@ import { after, before, beforeEach, test } from 'node:test'
 import { Hono } from 'hono'
 import { migrate } from 'drizzle-orm/postgres-js/migrator'
 
+process.env.UPLOAD_DIR = `/tmp/strata-inspiration-assets-${process.pid}`
+
 const testUrl = new URL(process.env.DATABASE_URL!)
 testUrl.pathname = '/nextcareer_m5_test'
 process.env.DATABASE_URL = testUrl.toString()
@@ -22,6 +24,8 @@ beforeEach(async () => {
 })
 after(async () => {
   await db.delete(schema.inspirations)
+  const { rm } = await import('node:fs/promises')
+  await rm(process.env.UPLOAD_DIR!, { recursive: true, force: true })
   await client.end()
 })
 
@@ -129,4 +133,58 @@ test('删除后迟到更新不会复活记录', async () => {
   const stale = await save(ID_A, '虚构灵感', '迟到保存', 1)
   assert.equal(stale.status, 409)
   assert.equal((await db.select().from(schema.inspirations)).length, 0)
+})
+
+test('列表、表格和本地图片引用可以保存，非法图片地址被拒绝', async () => {
+  const content = {
+    type: 'doc',
+    content: [
+      {
+        type: 'bulletList',
+        content: [{
+          type: 'listItem',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: '第一项' }] }],
+        }],
+      },
+      {
+        type: 'table',
+        content: [{
+          type: 'tableRow',
+          content: [{
+            type: 'tableHeader',
+            attrs: { align: 'center', colspan: 2 },
+            content: [{ type: 'paragraph', content: [{ type: 'text', text: '表头' }] }],
+          }],
+        }],
+      },
+      { type: 'image', attrs: { src: `/api/inspirations/${ID_A}/assets/abc.png`, alt: '示例图', width: '75' } },
+    ],
+  }
+  const response = await app().request('/api/inspirations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ID_A, title: '富文本', content }) })
+  assert.equal(response.status, 201)
+  assert.equal((await response.json()).content.content[2].attrs.width, '75')
+  const invalid = await app().request('/api/inspirations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ID_B, title: '非法图片', content: { type: 'doc', content: [{ type: 'image', attrs: { src: 'https://example.com/tracker.png' } }] } }) })
+  assert.equal(invalid.status, 400)
+})
+
+test('图片上传下载、类型校验与删除清理', async () => {
+  const form = new FormData()
+  form.append('file', new File([Buffer.from([0x89, 0x50, 0x4e, 0x47])], '示例.png', { type: 'image/png' }))
+  const uploaded = await app().request(`/api/inspirations/${ID_A}/assets`, { method: 'POST', body: form })
+  assert.equal(uploaded.status, 201)
+  const { url } = await uploaded.json()
+  const downloaded = await app().request(url)
+  assert.equal(downloaded.status, 200)
+  assert.equal(downloaded.headers.get('Content-Type'), 'image/png')
+  assert.deepEqual([...new Uint8Array(await downloaded.arrayBuffer())], [0x89, 0x50, 0x4e, 0x47])
+
+  const invalidForm = new FormData()
+  invalidForm.append('file', new File(['not an image'], 'note.txt', { type: 'text/plain' }))
+  const rejected = await app().request(`/api/inspirations/${ID_A}/assets`, { method: 'POST', body: invalidForm })
+  assert.equal(rejected.status, 400)
+
+  const deleted = await app().request(`/api/inspirations/${ID_A}`, { method: 'DELETE' })
+  assert.equal(deleted.status, 200)
+  const missing = await app().request(url)
+  assert.equal(missing.status, 404)
 })
