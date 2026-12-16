@@ -200,7 +200,7 @@ Demo 使用模拟回复。本地运行或桌面版中，在设置栏完成三步
 
 ## 快速体验
 
-**推荐方式：使用桌面版。** 当前安装包发布在 [YuzhenZhou1327/Strata 的 Releases](https://github.com/YuzhenZhou1327/Strata/releases)（fork；合入上游后以上游仓库实际 Release 为准），下载 Windows 安装包（`Strata-Setup-<版本>.exe`）或 macOS 安装包（`Strata-<版本>-arm64.dmg`，Apple Silicon；示例版本 `v0.5.1`，实际以最新 Release 为准），安装后双击即可使用：数据库、本地服务与岗位采集都随应用启动，**无需安装 Docker、Node.js 或 Python，也无需配置环境变量**。没有现成安装包时，可按[构建桌面安装包](#构建桌面安装包)自行打包。
+**推荐方式：使用桌面版。** 当前安装包发布在 [YuzhenZhou1327/Strata 的 Releases](https://github.com/YuzhenZhou1327/Strata/releases)（fork；合入上游后以上游仓库实际 Release 为准），下载 Windows 安装包（`Strata-Setup-<版本>.exe`）或 macOS 安装包（`Strata-<版本>-x64.dmg`，Intel；Apple Silicon 可经 Rosetta 2 运行；示例版本 `v0.5.1`，实际以最新 Release 为准），安装后双击即可使用：数据库、本地服务与岗位采集都随应用启动，**无需安装 Docker、Node.js 或 Python，也无需配置环境变量**。没有现成安装包时，可按[构建桌面安装包](#构建桌面安装包)自行打包。
 
 如果只想在浏览器里试用 Demo，下载并解压源码，打开仓库根目录（包含 `package.json`），在这里打开终端。以下两种启动方式任选一种。
 
@@ -280,7 +280,7 @@ API 测试需要先启动 `pnpm dev:db` 并按 `.env.example` 配置 `DATABASE_U
 
 ### 构建桌面安装包
 
-在 Windows 上产出 NSIS 安装包（`desktop/release/Strata-Setup-<版本>.exe`），在 macOS 上产出 dmg（`desktop/release/Strata-<版本>-arm64.dmg`）；安装包需要在对应系统或 CI 上构建（`desktop/electron-builder.yml` 已配好两个平台的目标）：
+在 Windows 上产出 NSIS 安装包（`desktop/release/Strata-Setup-<版本>.exe`），在 macOS 上产出 dmg（`desktop/release/Strata-<版本>-x64.dmg`）；安装包需要在对应系统或 CI 上构建（`desktop/electron-builder.yml` 已配好两个平台的目标）：
 
 ```bash
 pnpm install
@@ -302,11 +302,11 @@ pnpm dist:desktop     # electron-builder 产出安装包
 
 - 产物：
   - Windows x64：`Strata-Setup-<版本>.exe`（`windows-latest`）
-  - macOS Apple Silicon：`Strata-<版本>-arm64.dmg`（`macos-15`，arm64）
+  - macOS Intel x64：`Strata-<版本>-x64.dmg`（`macos-15-intel`，x64；Apple Silicon 可经 Rosetta 2 运行）
 
 - 未配置签名密钥时：macOS 包做 ad-hoc 签名（未公证），首次打开会提示无法验证开发者，请到「系统设置 → 隐私与安全性」点「仍要打开」，或在终端执行 `xattr -dr com.apple.quarantine /Applications/Strata.app`；Windows 未签名时 SmartScreen 会提示「未知发布者」，选择「仍要运行」。
 - 想给 macOS 正式的 Developer ID 签名与公证：在仓库 Settings → Secrets and variables → Actions 添加 `MAC_CSC_LINK`（base64 的 `.p12` 证书）、`MAC_CSC_KEY_PASSWORD`，以及可选公证凭据 `APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`APPLE_TEAM_ID`；工作流会自动改用证书签名并公证。
-- macOS 安装包仅提供 Apple Silicon（arm64）版本，不包含 Intel（x64）版本。
+- macOS 安装包当前提供 Intel（x64）版本（GitHub 公共 Apple Silicon runner 高峰排队可能超过 15 分钟）；需要在 Apple Silicon 上产出原生 arm64 包时，可在 `desktop-release.yml` 把 macOS matrix 改为 `os: macos-15`（或 `macos-26`/`xcode-27`）、`--mac --arm64`、`Strata-*-arm64.dmg` 后重跑发布工作流。
 
 国内网络本地构建建议先设置镜像：`ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`、`ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/`（GitHub Actions 上不要设置这些镜像）。
 
