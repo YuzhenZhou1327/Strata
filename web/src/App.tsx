@@ -19,7 +19,7 @@ const isDemo = import.meta.env.VITE_DEMO_MODE === 'true'
 const navItems: { to: string; label: string; icon: typeof Briefcase; desc: string; module: ModuleId; desktopOnly?: boolean }[] = [
   { to: '/materials', label: '项目库', icon: FolderOpen, desc: '记录项目经历，沉淀关键判断', module: 'materials' },
   { to: '/inspirations', label: '灵感库', icon: Lightbulb, desc: '随手记下准备中的想法与表达', module: 'inspirations', desktopOnly: true },
-  { to: '/questions', label: '问题库', icon: MessagesSquare, desc: '维护面试问题、回答草稿与关联故事', module: 'questions' },
+  { to: '/questions', label: '问题库', icon: MessagesSquare, desc: '维护面试问题、回答草稿与关联项目', module: 'questions' },
   { to: '/ai-settings', label: '历史对话', icon: Settings2, desc: '查看并继续历史会话', module: 'ai-settings' },
   { to: '/jobs', label: '岗位流', icon: Briefcase, desc: '查看推荐岗位，逐条标记反馈', module: 'jobs' },
 ]

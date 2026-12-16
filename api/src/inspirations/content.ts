@@ -34,9 +34,56 @@ const paragraphNodeSchema = z.object({
   content: z.array(textNodeSchema).max(500).optional(),
 }).strict()
 
+const imageNodeSchema = z.object({
+  type: z.literal('image'),
+  attrs: z.object({
+    src: z.string().max(1000).refine((value) => /^\/api\/inspirations\/[0-9a-f-]+\/assets\/[A-Za-z0-9_-]+(?:\.[a-z0-9]+)?$/i.test(value) || /^data:image\/(?:png|jpeg|webp|gif);base64,/.test(value), '图片地址不受支持'),
+    alt: z.string().max(300).nullable().optional(),
+    title: z.string().max(300).nullable().optional(),
+    width: z.enum(['25', '50', '75', '100']).nullable().optional(),
+  }).strict(),
+}).strict()
+
+const listNodeSchema: z.ZodTypeAny = z.lazy(() => z.object({
+  type: z.enum(['bulletList', 'orderedList']),
+  attrs: z.object({
+    start: z.number().int().min(1).max(9999).optional(),
+    type: z.string().max(30).nullable().optional(),
+  }).strict().optional(),
+  content: z.array(listItemNodeSchema).max(500).optional(),
+}).strict())
+
+const listItemNodeSchema: z.ZodTypeAny = z.lazy(() => z.object({
+  type: z.literal('listItem'),
+  content: z.array(z.union([paragraphNodeSchema, listNodeSchema, imageNodeSchema])).max(20).optional(),
+}).strict())
+
+const cellAttrsSchema = z.object({
+  colspan: z.number().int().min(1).max(20).optional(),
+  rowspan: z.number().int().min(1).max(20).optional(),
+  align: z.enum(['left', 'center', 'right']).nullable().optional(),
+  colwidth: z.array(z.number().int().min(1).max(1000)).max(50).nullable().optional(),
+}).strict()
+
+const tableCellNodeSchema = z.object({
+  type: z.enum(['tableCell', 'tableHeader']),
+  attrs: cellAttrsSchema.optional(),
+  content: z.array(z.union([paragraphNodeSchema, listNodeSchema, imageNodeSchema])).max(20).optional(),
+}).strict()
+
+const tableRowNodeSchema = z.object({
+  type: z.literal('tableRow'),
+  content: z.array(tableCellNodeSchema).max(50).optional(),
+}).strict()
+
+const tableNodeSchema = z.object({
+  type: z.literal('table'),
+  content: z.array(tableRowNodeSchema).max(500).optional(),
+}).strict()
+
 export const inspirationContentSchema = z.object({
   type: z.literal('doc'),
-  content: z.array(paragraphNodeSchema).max(1000),
+  content: z.array(z.union([paragraphNodeSchema, listNodeSchema, tableNodeSchema, imageNodeSchema])).max(1000),
 }).strict().superRefine((doc, ctx) => {
   if (JSON.stringify(doc).length > 120000) ctx.addIssue({ code: 'custom', message: '正文体积超过 120 KB' })
   if (plainTextLength(doc) > 20000) ctx.addIssue({ code: 'custom', message: '正文最多 20,000 字' })

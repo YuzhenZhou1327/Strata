@@ -97,7 +97,7 @@ export interface AttachmentMeta {
   importedAt: string
 }
 
-/** 素材库条目：一行 = 一个可讲的故事 */
+/** 素材库条目：一行 = 一个可讲的项目 */
 export interface Material {
   id: string
   project: string

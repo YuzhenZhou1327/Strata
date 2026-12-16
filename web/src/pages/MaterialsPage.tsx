@@ -336,7 +336,7 @@ export default function MaterialsPage() {
           <div className="flex items-center gap-2.5">
             <h2 className="text-[22px] font-semibold tracking-[-0.02em]">项目库</h2>
             <span className="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
-              {materials.length} 个故事
+              {materials.length} 个项目
             </span>
           </div>
           <p className="mt-1 text-sm text-muted-foreground">把做过的事，沉淀成下一次机会的底气。</p>
@@ -348,13 +348,13 @@ export default function MaterialsPage() {
           </Button>
           <Button onClick={openCreate}>
             <Plus />
-            新建故事
+            新建项目
           </Button>
         </div>
       </div>
 
       <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
-        <span className="mr-1 text-xs text-muted-foreground">故事方向</span>
+        <span className="mr-1 text-xs text-muted-foreground">项目方向</span>
         <button
           type="button"
           className={cn(
@@ -365,7 +365,7 @@ export default function MaterialsPage() {
           )}
           onClick={() => setFacet(null)}
         >
-          全部故事 <span className="tabular-nums">{materials.length}</span>
+          全部项目 <span className="tabular-nums">{materials.length}</span>
         </button>
         {facetCounts.map((item) => (
           <button
@@ -394,7 +394,7 @@ export default function MaterialsPage() {
             <Input
               ref={searchInputRef}
               className="max-w-md border-0 bg-muted/70 pl-9 pr-9 shadow-none focus-visible:ring-2"
-              placeholder="搜索故事、项目或标签…"
+              placeholder="搜索项目、项目或标签…"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -419,7 +419,7 @@ export default function MaterialsPage() {
         </div>
 
         <div className="hidden grid-cols-[minmax(0,1.25fr)_minmax(150px,0.8fr)_minmax(130px,0.7fr)_64px_16px] items-center gap-4 px-5 py-2.5 text-xs text-muted-foreground @min-[720px]:grid">
-          <span>故事 / 项目与标签</span>
+          <span>项目 / 项目与标签</span>
           <span>相关附件</span>
           <span className="text-right @min-[720px]:pr-6">关键成果</span>
           <span className="text-right">最近更新</span>
@@ -428,7 +428,7 @@ export default function MaterialsPage() {
 
         <div className="border-t">
           {loading ? (
-            <p className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载故事…</p>
+            <p className="px-5 py-16 text-center text-sm text-muted-foreground">正在加载项目…</p>
           ) : loadError ? (
             <PageLoadError
               title="故事加载失败"
@@ -443,10 +443,10 @@ export default function MaterialsPage() {
                 <FolderOpen className="size-6 text-muted-foreground" strokeWidth={1.5} />
               )}
               <p className="text-sm font-medium">
-                {facet || search ? '没有找到匹配的故事' : '还没有故事'}
+                {facet || search ? '没有找到匹配的项目' : '还没有项目'}
               </p>
               <p className="text-sm text-muted-foreground">
-                {facet || search ? '试试其他关键词或切换故事方向。' : '把项目经历拆成一个可讲的故事，面试时随取随用。'}
+                {facet || search ? '试试其他关键词或切换项目方向。' : '把项目经历拆成一个可讲的项目，面试时随取随用。'}
               </p>
               <Button
                 className="mt-2"
@@ -460,7 +460,7 @@ export default function MaterialsPage() {
                   }
                 }}
               >
-                {facet || search ? '清空筛选' : '新建故事'}
+                {facet || search ? '清空筛选' : '新建项目'}
               </Button>
             </div>
           ) : (
@@ -484,7 +484,7 @@ export default function MaterialsPage() {
                     setImportError(null)
                     setDownloadError(null)
                   }}
-                  aria-label={`查看故事：${material.title}`}
+                  aria-label={`查看项目：${material.title}`}
                 >
                   {active && <span className="absolute inset-y-0 left-0 w-[3px] bg-primary" />}
                   <div className="flex min-w-0 items-center gap-3.5">
@@ -540,9 +540,9 @@ export default function MaterialsPage() {
         </div>
         <div className="flex items-center justify-between gap-3 px-5 py-2.5 text-xs text-muted-foreground">
           <span className="tabular-nums">
-            共 {visibleMaterials.length} 个故事{facet ? ` · ${facet}` : ''}
+            共 {visibleMaterials.length} 个项目{facet ? ` · ${facet}` : ''}
           </span>
-          <span className="hidden sm:inline">点击故事，查看完整经历</span>
+          <span className="hidden sm:inline">点击项目，查看完整经历</span>
         </div>
       </section>
       {importError && <p className="mt-3 text-xs text-destructive">{importError}</p>}
@@ -566,7 +566,7 @@ export default function MaterialsPage() {
             <>
               <SheetHeader className="px-6 py-4">
                 <SheetDescription className="text-xs">项目库</SheetDescription>
-                <SheetTitle>故事详情</SheetTitle>
+                <SheetTitle>项目详情</SheetTitle>
               </SheetHeader>
               <div className="flex-1 overflow-y-auto px-6 py-5">
                 <div className="flex flex-wrap gap-1.5">
@@ -608,7 +608,7 @@ export default function MaterialsPage() {
                   {selected.content ? (
                     <MarkdownContent content={selected.content} />
                   ) : (
-                    <p className="text-sm text-muted-foreground">暂无经历内容，点击底部「编辑故事」补充。</p>
+                    <p className="text-sm text-muted-foreground">暂无经历内容，点击底部「编辑项目」补充。</p>
                   )}
                 </div>
                 <AISourceNote source={selected.aiSource} />
@@ -747,7 +747,7 @@ export default function MaterialsPage() {
                   </Button>
                   <Button onClick={() => openEdit(selected)}>
                     <Pencil />
-                    编辑故事
+                    编辑项目
                   </Button>
                 </div>
               </SheetFooter>
@@ -780,7 +780,7 @@ export default function MaterialsPage() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>确认删除这个故事？</AlertDialogTitle>
+            <AlertDialogTitle>确认删除这个项目？</AlertDialogTitle>
             <AlertDialogDescription>
               「{deleting?.title}」删除后不可恢复，问题库中关联它的问题将变为未关联。
             </AlertDialogDescription>

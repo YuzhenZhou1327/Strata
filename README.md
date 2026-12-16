@@ -200,7 +200,7 @@ Demo 使用模拟回复。本地运行或桌面版中，在设置栏完成三步
 
 ## 快速体验
 
-**推荐方式：使用桌面版。** 当前安装包发布在 [YuzhenZhou1327/Strata 的 Releases](https://github.com/YuzhenZhou1327/Strata/releases)（fork；合入上游后以上游仓库实际 Release 为准），下载 Windows 安装包（`Strata-Setup-<版本>.exe`）或 macOS Apple Silicon 安装包（`Strata-<版本>-arm64.dmg`；示例版本 `v0.5.1`，实际以最新 Release 为准），安装后双击即可使用：数据库、本地服务与岗位采集都随应用启动，**无需安装 Docker、Node.js 或 Python，也无需配置环境变量**。没有现成安装包时，可按[构建桌面安装包](#构建桌面安装包)自行打包。
+**推荐方式：使用桌面版。** 当前安装包发布在本仓库的 [Releases 页面](../../releases/latest)：下载 Windows 安装包（`Strata-Setup-<版本>.exe`）或 macOS Apple Silicon 安装包（`Strata-<版本>-arm64.dmg`；示例版本 `v0.5.1`，实际以最新 Release 为准），安装后双击即可使用：数据库、本地服务与岗位采集都随应用启动，**无需安装 Docker、Node.js 或 Python，也无需配置环境变量**。没有现成安装包时，可按[构建桌面安装包](#构建桌面安装包)自行打包。
 
 如果只想在浏览器里试用 Demo，下载并解压源码，打开仓库根目录（包含 `package.json`），在这里打开终端。以下两种启动方式任选一种。
 
@@ -295,10 +295,10 @@ pnpm dist:desktop     # electron-builder 产出安装包
 
   ```bash
   git tag v0.5.1          # 示例：按要发布的版本替换；版本号取自 tag（去掉前缀 v）
-  git push fork v0.5.1
+  git push origin v0.5.1
   ```
 
-  当前发布目标为 fork `YuzhenZhou1327/Strata`（与上面 `git push fork` 对应；合入上游后改用对应仓库与远端）。等 Actions 跑完后到该仓库的 Releases 检查草稿里的安装包，确认无误后点击 Publish release 正式发布。也可在 Actions 页面选择该工作流手动运行（Branch/Tag 必须选对应的 `v*` tag）；如果该 tag 的 Release 已存在，重跑会把新产物覆盖上传。工作流会用 tag 自动同步安装包与 `package.json` 版本，无需手改版本号。
+  等 Actions 跑完后到本仓库的 Releases 检查草稿里的安装包，确认无误后点击 Publish release 正式发布。也可在 Actions 页面选择该工作流手动运行（Branch/Tag 必须选对应的 `v*` tag）；如果该 tag 的 Release 已存在，重跑会把新产物覆盖上传。工作流会用 tag 自动同步安装包与 `package.json` 版本，无需手改版本号。公共 arm64 runner 排队 15 分钟未分配到机器而被取消时，`release-auto-requeue.yml` 会自动重跑失败的 macOS job（最多 12 次），真实构建失败不会自动重试。
 
 - 产物：
   - Windows x64：`Strata-Setup-<版本>.exe`（`windows-latest`）

@@ -63,7 +63,7 @@ interface QuestionFormProps {
   onSave: (question: InterviewQuestion) => void
 }
 
-/** 「+ 新增问题」表单（§10.10）：分类四类下拉 + 问题 + 回答草稿 + 关联故事 + 把握度 */
+/** 「+ 新增问题」表单（§10.10）：分类四类下拉 + 问题 + 回答草稿 + 关联项目 + 把握度 */
 export function QuestionForm({ open, materials, onOpenChange, onSave }: QuestionFormProps) {
   const [category, setCategory] = useState<string>(QUESTION_CATEGORIES[0])
   const [question, setQuestion] = useState('')
@@ -137,7 +137,7 @@ export function QuestionForm({ open, materials, onOpenChange, onSave }: Question
             />
           </div>
           <div className="space-y-1.5">
-            <Label>关联故事</Label>
+            <Label>关联项目</Label>
             <Select value={linkedMaterialId} onValueChange={(v) => setLinkedMaterialId(v as string)}>
               <SelectTrigger className="w-full">
                 <SelectValue>

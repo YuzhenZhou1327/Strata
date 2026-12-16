@@ -180,7 +180,7 @@ export function ContextSelector({ open, selection, startPreview = false, onCance
 
             {settings.modules.materials && <div>
               <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-sm font-medium">素材故事</h3>
+                <h3 className="text-sm font-medium">素材项目</h3>
                 <span className="text-xs text-muted-foreground tabular-nums">
                   已选 {draft.materialIds.length}/{materials.length} · 最多 3 个 · 已选优先
                 </span>
@@ -200,7 +200,7 @@ export function ContextSelector({ open, selection, startPreview = false, onCance
                 {materials.length === 0 ? (
                   <div className="flex flex-col items-center gap-2 rounded-md border border-dashed px-3 py-7 text-center">
                     <FolderOpen className="size-5 text-muted-foreground" />
-                    <p className="text-sm font-medium">还没有素材故事</p>
+                    <p className="text-sm font-medium">还没有素材项目</p>
                     <p className="text-xs text-muted-foreground">可先使用偏好和简历继续对话</p>
                     <Button variant="link" size="sm" onClick={() => navigate('/materials')}>
                       前往项目库 <ChevronRight />

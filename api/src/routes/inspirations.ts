@@ -4,6 +4,14 @@ import { z } from 'zod'
 import { inspirations } from '../../../db/schema'
 import { db } from '../db'
 import { inspirationContentSchema } from '../inspirations/content'
+import { deleteInspirationAssets, getInspirationAsset, putInspirationAsset } from '../storage'
+
+const IMAGE_TYPES = new Map([
+  ['image/png', 'image/png'],
+  ['image/jpeg', 'image/jpeg'],
+  ['image/webp', 'image/webp'],
+  ['image/gif', 'image/gif'],
+])
 
 const saveSchema = z.object({
   id: z.string().uuid(),
@@ -19,6 +27,26 @@ export const inspirationsRoute = new Hono()
       .from(inspirations)
       .orderBy(desc(inspirations.updatedAt), desc(inspirations.id))
     return c.json(rows)
+  })
+  .post('/:id/assets', async (c) => {
+    const body = await c.req.parseBody()
+    const file = body.file
+    if (!(file instanceof File)) return c.json({ error: '请选择图片文件' }, 400)
+    if (file.size > 10 * 1024 * 1024) return c.json({ error: '图片不能超过 10 MB' }, 413)
+    const contentType = IMAGE_TYPES.get(file.type)
+    if (!contentType) return c.json({ error: '仅支持 PNG、JPEG、WebP 或 GIF 图片' }, 400)
+    const name = await putInspirationAsset(c.req.param('id'), file.name, Buffer.from(await file.arrayBuffer()))
+    return c.json({ url: `/api/inspirations/${c.req.param('id')}/assets/${name}` }, 201)
+  })
+  .get('/:id/assets/:name', async (c) => {
+    const { id, name } = c.req.param()
+    const data = await getInspirationAsset(id, name)
+    if (!data) return c.json({ error: 'image not found' }, 404)
+    const extension = name.split('.').pop()?.toLowerCase()
+    const contentType = extension === 'png' ? 'image/png' : extension === 'webp' ? 'image/webp' : extension === 'gif' ? 'image/gif' : 'image/jpeg'
+    c.header('Content-Type', contentType)
+    c.header('Cache-Control', 'private, max-age=31536000, immutable')
+    return c.body(new Uint8Array(data))
   })
   .get('/:id', async (c) => {
     const [row] = await db.select().from(inspirations).where(eq(inspirations.id, c.req.param('id')))
@@ -67,5 +95,6 @@ export const inspirationsRoute = new Hono()
   })
   .delete('/:id', async (c) => {
     await db.delete(inspirations).where(eq(inspirations.id, c.req.param('id')))
+    await deleteInspirationAssets(c.req.param('id'))
     return c.json({ ok: true })
   })
