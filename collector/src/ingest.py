@@ -1,4 +1,10 @@
-"""调 api ingest 接口写入（不直连数据库，写路径保持在 TS/drizzle 层）。"""
+"""调 api ingest 接口写入（不直连数据库，写路径保持在 TS/drizzle 层）。
+
+API_BASE 始终是桌面内/本机回环的 API（不是外网），所有请求显式 ``trust_env=False``：
+不读取 HTTP(S)_PROXY/NO_PROXY 环境。除了省掉无意义的代理判断，也避免宿主环境里格式
+异常的 NO_PROXY（如含 IPv6 字面量 ``[::1]``）把 httpx 直接炸成 ``InvalidURL: Invalid port``，
+导致「采集执行失败」却与真实网络无关。外网采集（猎聘）不受影响，仍走系统代理。
+"""
 
 import logging
 import os
@@ -18,7 +24,7 @@ def ingest_jobs(jobs: list[dict]) -> dict:
         if not batch:
             break
         try:
-            resp = httpx.post(f"{API_BASE}/api/jobs/ingest", json={"jobs": batch}, timeout=60)
+            resp = httpx.post(f"{API_BASE}/api/jobs/ingest", json={"jobs": batch}, timeout=60, trust_env=False)
             resp.raise_for_status()
         except httpx.HTTPStatusError as error:
             try:
@@ -49,7 +55,7 @@ def fetch_preferences() -> dict | None:
     静默绕过全部偏好筛选，所以要能区分。
     """
     try:
-        resp = httpx.get(f"{API_BASE}/api/preferences", timeout=15)
+        resp = httpx.get(f"{API_BASE}/api/preferences", timeout=15, trust_env=False)
         resp.raise_for_status()
         return resp.json()
     except (httpx.HTTPError, ValueError) as error:
@@ -60,7 +66,7 @@ def fetch_preferences() -> dict | None:
 def fetch_existing_job_urls() -> set[str]:
     """已在库且已有 JD 的岗位 source_url 集合：这些岗位不再抓详情（守住详情请求总量）。
     description 为空的已入库岗位放行重抓详情，经 ingest 的 update 语义补回 JD。"""
-    resp = httpx.get(f"{API_BASE}/api/jobs", timeout=30)
+    resp = httpx.get(f"{API_BASE}/api/jobs", timeout=30, trust_env=False)
     resp.raise_for_status()
     return {
         j["sourceUrl"]
@@ -70,7 +76,7 @@ def fetch_existing_job_urls() -> set[str]:
 
 
 def request_scoring() -> dict:
-    response = httpx.post(f"{API_BASE}/internal/score", json={"async": True}, timeout=30)
+    response = httpx.post(f"{API_BASE}/internal/score", json={"async": True}, timeout=30, trust_env=False)
     if response.status_code == 409:
         # 已有评分在跑时 /internal/score 返回 409 + {mode:"busy"}；这是正常状态而非错误，
         # 交给 service.execute 标记 scoring.status=busy，不能 raise_for_status 成失败。

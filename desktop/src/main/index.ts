@@ -7,6 +7,7 @@ import { app, BrowserWindow, Menu, dialog, protocol, session, shell } from 'elec
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import http from 'node:http'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -154,6 +155,81 @@ const MIME: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 }
 
+/**
+ * 长阻塞接口转发：Node 内置 fetch（undici）默认 headersTimeout/bodyTimeout = 300s，
+ * BOSS 登录窗口在 collector 侧最多阻塞 timeoutSec（API 固定发 270s，collector 默认 270s），
+ * 经 API 转发回来会踩 300s 线，前端会先看到 502 而不是登录成功/超时提示。
+ * 这里改用 node:http 直连本机 api（不设超时，超时由 collector/API 的 270s/330s 兜底）。
+ * 仅用于 /api/collection/boss/setup 这类小体量 JSON 请求（缓冲请求/响应体）；
+ * 其余 /api/* 仍走 fetch 以保留 SSE 流式透传。
+ */
+function forwardLongRunningApiRequest(request: Request, target: string): Promise<Response> {
+  return (async () => {
+    const targetUrl = new URL(target)
+    const headers: Record<string, string> = {}
+    request.headers.forEach((value, key) => {
+      // 与 fetch 转发同样去掉 host/origin/referer；长度由本函数按实际请求体重算，
+      // 连接头与压缩协商交给 node:http 自己处理（响应体缓冲后原样返回）。
+      if (['host', 'origin', 'referer', 'content-length', 'connection', 'accept-encoding'].includes(key)) return
+      headers[key] = value
+    })
+    let body: Buffer | undefined
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      try {
+        body = Buffer.from(await request.arrayBuffer())
+      } catch {
+        body = undefined
+      }
+      headers['content-length'] = String(body?.length ?? 0)
+    }
+    return await new Promise<Response>((resolve) => {
+      const fail = (error: unknown) => {
+        log(`api 转发失败 ${targetUrl.pathname}：${String(error)}`)
+        resolve(
+          new Response(JSON.stringify({ error: '本地服务暂时不可用' }), {
+            status: 502,
+            headers: { 'Content-Type': 'application/json; charset=utf-8' },
+          }),
+        )
+      }
+      const upstream = http.request(
+        targetUrl,
+        { method: request.method, headers },
+        (upstreamResponse) => {
+          const chunks: Buffer[] = []
+          upstreamResponse.on('data', (chunk: Buffer | string) => {
+            chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk)
+          })
+          upstreamResponse.on('error', fail)
+          upstreamResponse.on('end', () => {
+            const responseHeaders = new Headers()
+            for (const [key, value] of Object.entries(upstreamResponse.headers)) {
+              if (value === undefined) continue
+              // 响应体已缓冲，重新按实际字节数给长度；跳过逐跳头避免 Response 与原始分块冲突。
+              if (['transfer-encoding', 'connection', 'keep-alive', 'content-length'].includes(key)) continue
+              if (Array.isArray(value)) {
+                for (const item of value) responseHeaders.append(key, item)
+              } else {
+                responseHeaders.set(key, value)
+              }
+            }
+            const responseBody = Buffer.concat(chunks)
+            responseHeaders.set('content-length', String(responseBody.length))
+            resolve(
+              new Response(responseBody, {
+                status: upstreamResponse.statusCode ?? 502,
+                headers: responseHeaders,
+              }),
+            )
+          })
+        },
+      )
+      upstream.on('error', fail)
+      upstream.end(body)
+    })
+  })()
+}
+
 function installAppProtocol(webDist: string) {
   const normalizedRoot = path.resolve(webDist)
   protocol.handle('app', (request) => {
@@ -165,12 +241,17 @@ function installAppProtocol(webDist: string) {
       return new Response('Bad Request', { status: 400 })
     }
     if (pathname.startsWith('/api/')) {
+      const target = `${apiOrigin}${pathname}${url.search}`
+      // BOSS 登录窗口是唯一可能阻塞数分钟的接口：绕开 Node fetch 的 300s 默认超时，避免误报 502。
+      if (pathname.replace(/\/+$/, '') === '/api/collection/boss/setup') {
+        return forwardLongRunningApiRequest(request, target)
+      }
       // 转发到本机 api：保留方法/头/流式 body（AI 对话 SSE 依赖流式透传）。
       const headers = new Headers(request.headers)
       headers.delete('host')
       headers.delete('origin')
       headers.delete('referer')
-      return fetch(`${apiOrigin}${pathname}${url.search}`, {
+      return fetch(target, {
         method: request.method,
         headers,
         body: request.body ?? undefined,
@@ -574,6 +655,9 @@ function startCollector(apiPort: number, collectorPort: number, proxyUrl: string
     API_BASE: `http://127.0.0.1:${apiPort}`,
     COLLECTOR_HOST: '127.0.0.1',
     COLLECTOR_PORT: String(collectorPort),
+    // BOSS 直聘专用浏览器 profile（登录态）固定落在 userData 下：userData 是绝对路径，
+    // dev 与打包态都生效，升级/重装不丢登录且不写安装目录。
+    STRATA_BOSS_PROFILE_DIR: path.join(userData, 'boss-profile'),
     // 关键：宿主环境里的 NO_PROXY 可能带 IPv6 字面量（如 [::1]），httpx 解析会直接抛
     // InvalidURL: Invalid port——历史表现就是「采集执行失败」且日志无从查起。
     // 这里统一覆盖成只含回环名字的安全值（Windows env 大小写不敏感，两条都要写）。

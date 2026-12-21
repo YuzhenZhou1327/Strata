@@ -112,6 +112,140 @@ test('PUT /settings/collector 校验并保存', async () => {
   assert.equal(body.collector.detailCapPerRun, 50)
 })
 
+test('GET /settings 的采集默认值包含 BOSS 字段（bossEnabled 默认开启）', async () => {
+  const body = await (await app.request('/settings')).json()
+  assert.equal(body.collector.bossEnabled, true)
+  assert.equal(body.collector.bossBrowser, 'auto')
+  assert.deepEqual(body.collector.bossCities, ['上海'])
+  assert.equal(body.collector.bossMaxPagesPerKeyword, 3)
+  assert.equal(body.collector.bossDetailCapPerRun, 15)
+  // 原有猎聘/限流默认值保持不变
+  assert.equal(body.collector.enabled, true)
+  assert.equal(body.collector.pageSize, 40)
+  assert.equal(body.collector.detailCapPerRun, 100)
+})
+
+function legacyCollectorSettings() {
+  return {
+    enabled: true,
+    cities: ['010', '020'],
+    pageSize: 40,
+    maxPagesPerKeyword: 3,
+    searchIntervalSec: 2,
+    detailIntervalSec: 4,
+    detailCapPerRun: 100,
+  }
+}
+
+test('PUT /settings/collector 保存 BOSS 字段（含合法边界），城市 trim 后保存', async () => {
+  const saved = await app.request('/settings/collector', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      cities: ['020'],
+      bossEnabled: false,
+      bossBrowser: 'chrome',
+      bossCities: [' 杭州 ', '101020100'],
+      bossMaxPagesPerKeyword: 10,
+      bossDetailCapPerRun: 200,
+    }),
+  })
+  assert.equal(saved.status, 200)
+  const body = await saved.json()
+  assert.equal(body.collector.bossEnabled, false)
+  assert.equal(body.collector.bossBrowser, 'chrome')
+  assert.deepEqual(body.collector.bossCities, ['杭州', '101020100'])
+  assert.equal(body.collector.bossMaxPagesPerKeyword, 10)
+  assert.equal(body.collector.bossDetailCapPerRun, 200)
+  // 保存后立即生效（snapshot 已更新）
+  assert.equal(getSettings().collector.bossBrowser, 'chrome')
+  assert.equal(getSettings().collector.bossEnabled, false)
+
+  // 下边界 1 合法
+  const minimum = await app.request('/settings/collector', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      bossEnabled: true,
+      bossBrowser: 'edge',
+      bossCities: ['北京'],
+      bossMaxPagesPerKeyword: 1,
+      bossDetailCapPerRun: 1,
+    }),
+  })
+  assert.equal(minimum.status, 200)
+  const minimumBody = await minimum.json()
+  assert.equal(minimumBody.collector.bossBrowser, 'edge')
+  assert.equal(minimumBody.collector.bossMaxPagesPerKeyword, 1)
+  assert.equal(minimumBody.collector.bossDetailCapPerRun, 1)
+})
+
+test('PUT /settings/collector 拒绝非法 BOSS 字段并带字段级 detail', async () => {
+  const cases: { name: string; body: Record<string, unknown> }[] = [
+    { name: 'bossCities 空数组', body: { bossCities: [] } },
+    { name: 'bossCities 含空白项', body: { bossCities: ['上海', '   '] } },
+    { name: 'bossCities 非字符串项', body: { bossCities: [101020100] } },
+    { name: 'bossBrowser 非法', body: { bossBrowser: 'firefox' } },
+    { name: 'bossEnabled 非布尔', body: { bossEnabled: 'true' } },
+    { name: 'bossMaxPagesPerKeyword 为 0', body: { bossMaxPagesPerKeyword: 0 } },
+    { name: 'bossMaxPagesPerKeyword 为 11', body: { bossMaxPagesPerKeyword: 11 } },
+    { name: 'bossMaxPagesPerKeyword 非整数', body: { bossMaxPagesPerKeyword: 2.5 } },
+    { name: 'bossDetailCapPerRun 为 0', body: { bossDetailCapPerRun: 0 } },
+    { name: 'bossDetailCapPerRun 为 201', body: { bossDetailCapPerRun: 201 } },
+    { name: 'bossDetailCapPerRun 非整数', body: { bossDetailCapPerRun: 15.5 } },
+  ]
+  for (const item of cases) {
+    const response = await app.request('/settings/collector', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(item.body),
+    })
+    assert.equal(response.status, 400, `${item.name} 应返回 400`)
+    const payload = await response.json()
+    assert.equal(payload.error, '设置格式无效')
+    assert.ok(Array.isArray(payload.detail) && payload.detail.length > 0, `${item.name} 应带字段级 detail`)
+  }
+  // 校验失败不会写入快照/DB：当前仍是默认值
+  assert.deepEqual(getSettings().collector.bossCities, ['上海'])
+  assert.equal(getSettings().collector.bossBrowser, 'auto')
+})
+
+test('旧版采集设置（不含 BOSS 字段）PUT 时补齐默认值，旧字段原样保留', async () => {
+  const legacy = legacyCollectorSettings()
+  const response = await app.request('/settings/collector', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(legacy),
+  })
+  assert.equal(response.status, 200)
+  const body = await response.json()
+  assert.deepEqual(body.collector, {
+    ...legacy,
+    bossEnabled: true,
+    bossBrowser: 'auto',
+    bossCities: ['上海'],
+    bossMaxPagesPerKeyword: 3,
+    bossDetailCapPerRun: 15,
+  })
+  assert.equal(getSettings().collector.bossEnabled, true)
+})
+
+test('升级安装：DB 里的旧 collector 设置不含 BOSS 字段时自动取默认值（bossEnabled 默认开启）', async () => {
+  await db.insert(schema.appSettings).values({ key: 'collector', value: legacyCollectorSettings() })
+  resetSettingsCache()
+  // 装载走启动路径（路由读的是快照），验证旧行经 schema parse 后补齐 BOSS 默认值
+  await loadSettings()
+  const body = await (await app.request('/settings')).json()
+  assert.deepEqual(body.collector, {
+    ...legacyCollectorSettings(),
+    bossEnabled: true,
+    bossBrowser: 'auto',
+    bossCities: ['上海'],
+    bossMaxPagesPerKeyword: 3,
+    bossDetailCapPerRun: 15,
+  })
+})
+
 test('POST /settings/ai/test 临时凭据连通性测试', async () => {
   const original = globalThis.fetch
   globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {

@@ -12,7 +12,8 @@ import type { Repository } from './repository'
 /**
  * Repository 的同源 API 实现。公开 Demo 会拦截这些请求；私有化部署连接自己的后端。
  */
-export const API_BASE: string = import.meta.env.VITE_API_BASE ?? '/api'
+// 兼容 Node 单测（tsx）下没有 import.meta.env 的场景，浏览器/Vite 构建行为不变。
+export const API_BASE: string = import.meta.env?.VITE_API_BASE ?? '/api'
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, init)

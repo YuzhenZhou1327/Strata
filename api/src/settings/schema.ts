@@ -96,6 +96,10 @@ export const aiSettingsSchema = z.object({
 })
 export type AiSettings = z.infer<typeof aiSettingsSchema>
 
+/** BOSS 直聘专用浏览器：auto 自动探测 Edge/Chrome，edge/chrome 强制指定。 */
+export const bossBrowserSchema = z.enum(['auto', 'edge', 'chrome'])
+export type BossBrowser = z.infer<typeof bossBrowserSchema>
+
 export const collectorSettingsSchema = z.object({
   enabled: z.boolean().default(true),
   cities: z.array(z.string().trim().min(1)).min(1).default(['010', '020']),
@@ -104,6 +108,13 @@ export const collectorSettingsSchema = z.object({
   searchIntervalSec: z.number().int().min(1).max(60).default(2),
   detailIntervalSec: z.number().int().min(1).max(60).default(4),
   detailCapPerRun: z.number().int().min(1).max(500).default(100),
+  // BOSS 直聘（第二数据源）。旧设置行缺这些字段时 parse 自动取默认值（bossEnabled 默认开启）。
+  bossEnabled: z.boolean().default(true),
+  bossBrowser: bossBrowserSchema.default('auto'),
+  /** 备用城市：允许中文城市名（如「上海」）或 BOSS 9 位城市码（如 101020100）；trim 后每项非空、数组非空。 */
+  bossCities: z.array(z.string().trim().min(1)).min(1).default(['上海']),
+  bossMaxPagesPerKeyword: z.number().int().min(1).max(10).default(3),
+  bossDetailCapPerRun: z.number().int().min(1).max(200).default(15),
 })
 export type CollectorSettings = z.infer<typeof collectorSettingsSchema>
 

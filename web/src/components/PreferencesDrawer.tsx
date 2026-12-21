@@ -133,7 +133,7 @@ export function PreferencesDrawer({ open, onOpenChange }: { open: boolean; onOpe
           ) : !form ? <p className="p-4 text-sm text-muted-foreground">加载中…</p> : (
             <fieldset disabled={saving} className="m-0 min-w-0 flex-1 space-y-5 overflow-y-auto border-0 p-4">
               <section className="space-y-2"><div className="flex items-center justify-between"><Label>个人背景</Label><span className="text-xs text-muted-foreground">{form.backgroundText?.trim().length ?? 0} / 建议 300–500 字</span></div><Textarea className="min-h-36" value={form.backgroundText ?? ''} onChange={(event) => update({ backgroundText: event.target.value })} placeholder="教育背景、核心经历与量化成果、求职方向与偏好。" /></section>
-              <ChipInput label="目标城市" values={form.locations} onChange={(locations) => update({ locations })} placeholder="＋添加城市" presets={CITIES} hint="这些城市直接决定采集搜索范围（自动换成猎聘城市码）；「远程」只参与地点筛选，不作为搜索城市；未收录的城市请在 设置 → 数据管理 → 岗位采集 里补城市码。" />
+              <ChipInput label="目标城市" values={form.locations} onChange={(locations) => update({ locations })} placeholder="＋添加城市" presets={CITIES} hint="这些城市直接决定采集搜索范围：猎聘会自动换成猎聘城市码，BOSS 直聘按中文城市名自动匹配；「远程」只参与地点筛选，不作为搜索城市。猎聘未收录的城市请在 设置 → 数据管理 → 岗位采集 里补猎聘城市码；BOSS 未收录或受限的城市可在 BOSS 直聘的备用搜索城市里换用其他城市或 9 位城市码。" />
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-2">
                   <Label htmlFor="preference-salary-min">薪资底线（元/月）</Label>

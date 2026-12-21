@@ -1,5 +1,8 @@
 # 默认采集配置。可复制为 config.local.yaml 进行本地修改。
 
+# 采集节流与详情配额：主要约束猎聘（页面/详情间隔、详情配额）；
+# BOSS 直聘使用自己的页面/详情延迟，详情配额由 boss.detail_cap_per_run 单独控制，
+# 顶层报告的 detailCap 为启用来源的配额之和。
 rate_limit:
   search_interval_sec: 2
   detail_interval_sec: 4
@@ -10,3 +13,19 @@ liepin:
   cities: ["020"]
   page_size: 40
   max_pages_per_keyword: 3
+
+# BOSS 直聘（第二来源）：通过本机 Edge/Chrome 打开 BOSS 页面采集。
+# 旧配置没有 boss 段时视为关闭（enabled=false），不会凭空多开浏览器。
+boss:
+  enabled: true
+  # auto：自动探测本机 Edge/Chrome；也可显式指定 edge 或 chrome。
+  browser: auto
+  # 城市名或 9 位城市码；至少 1 个。
+  cities: ["上海"]
+  # 每个关键词最多翻几页（1~20）。
+  max_pages_per_keyword: 3
+  # 单轮最多抓取多少条详情（1~200），与猎聘的 rate_limit.detail_cap_per_run 相互独立。
+  detail_cap_per_run: 15
+  # 浏览器调试端口（1024~65535，默认 9222）。采集连接该端口；登录窗口（/boss/setup）无配置入参，
+  # 读 STRATA_BOSS_CDP_PORT 环境变量或默认 9222；改端口建议用该环境变量保持一致。
+  cdp_port: 9222

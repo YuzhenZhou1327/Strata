@@ -5,6 +5,33 @@ import logging
 log = logging.getLogger("report")
 
 
+SOURCE_STATUS_LABELS = {
+    "success": "成功",
+    "empty": "无新增",
+    "partial": "部分失败",
+    "failed": "失败",
+    "needs_login": "需要登录",
+    "disabled": "已关闭",
+}
+
+
+def format_source(source: dict) -> str:
+    """单个来源一行：名称/类型/状态/命中/新增/错误，needs_login 给出可操作提示。"""
+    name = source.get("name") or "未知来源"
+    kind = source.get("kind") or "-"
+    status = source.get("status") or "unknown"
+    if status == "needs_login":
+        status_text = "需要登录（请在 设置 → 采集配置 中打开 BOSS 登录窗口后重试）"
+    else:
+        status_text = f"{SOURCE_STATUS_LABELS.get(status, status)}（{status}）" if status in SOURCE_STATUS_LABELS else status
+    parts = [f"{name}（{kind}）：{status_text}", f"命中 {source.get('extracted', 0)}"]
+    if "inserted" in source:
+        parts.append(f"新增 {source.get('inserted', 0)}")
+    if source.get("error"):
+        parts.append(f"错误：{source['error']}")
+    return "；".join(parts)
+
+
 def print_report(report: dict) -> None:
     search = report.get("search") or {}
     lines = [
@@ -22,7 +49,7 @@ def print_report(report: dict) -> None:
         f"临时限流：{'是' if report['rateLimited'] else '否'}",
     ]
     for source in report["sources"]:
-        lines.append(f"{source['name']}：{source['status']}，命中 {source.get('extracted', 0)}" + (f"，{source['error']}" if source.get("error") else ""))
+        lines.append(format_source(source))
     lines.append("==============================")
     for line in lines:
         log.info(line)

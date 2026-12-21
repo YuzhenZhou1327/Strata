@@ -2,7 +2,8 @@ import { createDemoState, DEMO_IDS, type DemoState } from './data'
 import { migrateDemoSeed } from './migrateSeed'
 import type { AIContextSelection, AISaveTargetType, AISettingsInput, AppSettings, CollectorSettings, Material } from '@/types'
 import type { ReportRow, ReportState } from '@/lib/reportApi'
-import type { CollectionRun } from '@/lib/collectionApi'
+import type { BossSetupResult, CollectionRun, CollectionSource } from '@/lib/collectionApi'
+import { DEFAULT_BOSS_SETTINGS, validateCollectorSettings } from '@/lib/collectorSettingsRules'
 
 const STORAGE_KEY = 'strata.public-demo.v1'
 const SETTINGS_KEY = 'strata.public-demo.settings.v1'
@@ -57,7 +58,16 @@ function demoSettingsDefaults(): AppSettings {
         }],
       }],
     },
-    collector: { enabled: true, cities: ['010', '020'], pageSize: 40, maxPagesPerKeyword: 3, searchIntervalSec: 2, detailIntervalSec: 4, detailCapPerRun: 100 },
+    collector: {
+      enabled: true,
+      cities: ['010', '020'],
+      pageSize: 40,
+      maxPagesPerKeyword: 3,
+      searchIntervalSec: 2,
+      detailIntervalSec: 4,
+      detailCapPerRun: 100,
+      ...DEFAULT_BOSS_SETTINGS,
+    },
   }
 }
 
@@ -116,11 +126,7 @@ function validateDemoAi(ai: AISettingsInput): string[] {
 }
 
 function validateDemoCollector(collector: CollectorSettings): string[] {
-  const problems: string[] = []
-  if (!Array.isArray(collector.cities) || collector.cities.length < 1) problems.push('cities: 至少填 1 个城市码')
-  if (!Number.isInteger(collector.pageSize) || collector.pageSize < 1 || collector.pageSize > 100) problems.push('pageSize: 需为 1–100 的整数')
-  if (!Number.isInteger(collector.detailCapPerRun) || collector.detailCapPerRun < 1 || collector.detailCapPerRun > 500) problems.push('detailCapPerRun: 需为 1–500 的整数')
-  return problems
+  return validateCollectorSettings(collector)
 }
 
 export function resetDemoState() {
@@ -150,8 +156,11 @@ function readImage(file: File): Promise<string> {
 
 function simulateCollection(): CollectionRun {
   const id = '10000000-0000-4000-8000-000000000006'
+  const liepinEnabled = demoSettings.collector.enabled
+  const bossEnabled = demoSettings.collector.bossEnabled
+  const anyEnabled = liepinEnabled || bossEnabled
   const exists = state.jobs.some((job) => job.id === id)
-  if (!exists) {
+  if (anyEnabled && !exists) {
     const timestamp = now()
     state.jobs.unshift({
       id, title: 'AI Native 产品经理（模拟采集）', company: '虚构新川科技', location: '上海', salaryMin: 30000, salaryMax: 46000, currency: 'CNY', source: 'demo', sourceUrl: 'https://demo.invalid/jobs/simulated-collection', description: '虚构岗位：由公开 Demo 的模拟采集按钮添加，不对应真实招聘信息。', postedAt: timestamp.slice(0, 10), collectedAt: timestamp, dedupKey: 'demo-simulated-collection', llmEval: null, status: 'new', feedbackEvents: [],
@@ -159,11 +168,20 @@ function simulateCollection(): CollectionRun {
     })
     persist()
   }
+  const inserted = anyEnabled && !exists ? 1 : 0
+  const skipped = anyEnabled && exists ? 1 : 0
+  // 两个来源都出现在报告里：未启用的来源标 disabled；模拟新增只记到第一个启用来源，避免重复计数。
+  const liepinSource: CollectionSource = liepinEnabled
+    ? { name: '猎聘', kind: 'liepin', status: 'success', extracted: inserted, inserted, skipped, error: null }
+    : { name: '猎聘', kind: 'liepin', status: 'disabled', extracted: 0, error: null }
+  const bossInserted = bossEnabled && !liepinEnabled ? inserted : 0
+  const bossSkipped = bossEnabled && !liepinEnabled ? skipped : 0
+  const bossSource: CollectionSource = bossEnabled
+    ? { name: 'BOSS直聘', kind: 'boss', status: bossInserted || bossSkipped ? 'success' : 'empty', extracted: bossInserted, inserted: bossInserted, skipped: bossSkipped, error: null }
+    : { name: 'BOSS直聘', kind: 'boss', status: 'disabled', extracted: 0, error: null }
   latestDemoCollection = {
-    id: crypto.randomUUID(), status: 'completed', demo: true, inserted: exists ? 0 : 1, skipped: exists ? 1 : 0, updated: 0, filtered: 0,
-    sources: [
-      { name: '猎聘', kind: 'liepin', status: 'success', extracted: exists ? 0 : 1, inserted: exists ? 0 : 1, skipped: exists ? 1 : 0, error: null },
-    ],
+    id: crypto.randomUUID(), status: anyEnabled ? 'completed' : 'all_disabled', demo: true, inserted, skipped, updated: 0, filtered: 0,
+    sources: [liepinSource, bossSource],
     scoring: { status: 'skipped' }, error: null,
   }
   return latestDemoCollection
@@ -342,6 +360,10 @@ async function handle(request: Request): Promise<Response> {
   }
   if (path === '/settings/ai/models' && method === 'POST') {
     return json({ error: '公开 Demo 无法访问服务商模型列表；桌面版填入密钥后可拉取。' }, 400)
+  }
+  if (path === '/collection/boss/setup' && method === 'POST') {
+    const result: BossSetupResult = { ok: true, message: '演示模式：已模拟打开 BOSS 登录窗口' }
+    return json(result)
   }
   if (path === '/collection/runs' && method === 'POST') return json(simulateCollection(), 202)
   if (path === '/collection/runs/latest' && method === 'GET') return latestDemoCollection ? json(latestDemoCollection) : json({ error: '尚无采集任务' }, 404)

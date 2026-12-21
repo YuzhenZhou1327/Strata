@@ -269,7 +269,10 @@ export interface AISettingsInput {
   providers: AIProviderSetting[]
 }
 
-/** 猎聘岗位采集参数（/api/settings 的 collector 对象） */
+/** BOSS 直聘使用的本地浏览器：auto = 自动探测本机 Edge / Chrome */
+export type BossBrowser = 'auto' | 'edge' | 'chrome'
+
+/** 岗位采集参数（/api/settings 的 collector 对象；含猎聘与 BOSS 直聘两个来源） */
 export interface CollectorSettings {
   enabled: boolean
   /** 猎聘城市码，如 '010' 北京、'020' 上海 */
@@ -279,6 +282,16 @@ export interface CollectorSettings {
   searchIntervalSec: number
   detailIntervalSec: number
   detailCapPerRun: number
+  /** BOSS 直聘来源开关（默认 true） */
+  bossEnabled: boolean
+  /** BOSS 登录与采集使用的本地浏览器（默认 'auto'） */
+  bossBrowser: BossBrowser
+  /** BOSS 备用搜索城市：中文名或 9 位城市码，非空（默认 ['上海']） */
+  bossCities: string[]
+  /** BOSS 每个关键词最多翻页（1–10，默认 3） */
+  bossMaxPagesPerKeyword: number
+  /** BOSS 单轮详情配额（1–200，默认 15） */
+  bossDetailCapPerRun: number
 }
 
 export interface AppSettings {
