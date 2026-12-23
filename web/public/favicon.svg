@@ -1,9 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <clipPath id="tile"><rect width="32" height="32" rx="8"/></clipPath>
+  <defs>
+    <linearGradient id="s0" x1="0" y1="260" x2="0" y2="760" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#a9d2c5" stop-opacity="0.9"/><stop offset="1" stop-color="#a9d2c5" stop-opacity="0"/></linearGradient>
+    <linearGradient id="s1" x1="0" y1="566" x2="0" y2="880" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#238973"/><stop offset="1" stop-color="#489986"/></linearGradient>
+    <linearGradient id="s2" x1="0" y1="716" x2="0" y2="1024" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#0d6152"/><stop offset="1" stop-color="#06352e"/></linearGradient>
+  </defs>
+  <clipPath id="tile"><rect width="32" height="32" rx="7.2"/></clipPath>
   <g clip-path="url(#tile)">
-    <path fill="#e5f4ed" d="M0 0h32v32H0z"/>
-    <path fill="#7fb8a6" d="M0 14Q8 8 14 11C19 9 22 0 32 10V32H0Z"/>
-    <path fill="#238973" d="M0 19Q12 10 18 14T32 18V32H0Z"/>
-    <path fill="#064d42" d="M0 24C10 17 10 26 20 19Q26 15 32 21V32H0Z"/>
+    <g transform="scale(0.03125)">
+      <rect width="1024" height="1024" fill="#fcfbf9"/>
+      <path fill="url(#s0)" d="M-24.0 620.0C140.0 560.0 260.0 520.0 400.0 470.0C520.0 428.0 600.0 210.0 700.0 196.0C790.0 184.0 830.0 300.0 900.0 330.0C950.0 352.0 1000.0 360.0 1048.0 372.0L1048 1048L-24 1048Z"/>
+      <path fill="url(#s1)" d="M-24.0 700.0C120.0 640.0 220.0 600.0 360.0 622.0C480.0 640.0 560.0 566.0 700.0 582.0C830.0 596.0 930.0 660.0 1048.0 672.0L1048 1048L-24 1048Z"/>
+      <path fill="url(#s2)" d="M-24.0 850.0C120.0 806.0 230.0 742.0 380.0 764.0C520.0 784.0 610.0 716.0 760.0 734.0C880.0 748.0 960.0 800.0 1048.0 818.0L1048 1048L-24 1048Z"/>
+    </g>
   </g>
 </svg>

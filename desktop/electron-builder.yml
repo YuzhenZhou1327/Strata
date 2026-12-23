@@ -13,6 +13,8 @@ files:
   - '!build/pycollector-work/**'
   - package.json
   - '!src/**'
+  # 运行时窗口/任务栏图标（dev 与打包后共用）；ico/icns 仅供 electron-builder 打包嵌入
+  - resources/icon.png
 extraResources:
   - from: ../web/dist
     to: web

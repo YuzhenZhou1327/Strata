@@ -1,2 +1,6 @@
 *.pdf binary
 *.xlsx binary
+# 客户端图标位图（SVG 仍是文本）
+*.ico binary
+*.icns binary
+*.png binary

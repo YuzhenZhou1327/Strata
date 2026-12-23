@@ -922,6 +922,9 @@ function createWindow(url: string) {
     title: 'Strata 跬步',
     autoHideMenuBar: true,
     show: false,
+    // win/linux 窗口与任务栏图标；mac 由 bundle 的 icns 接管。
+    // dev 时 getAppPath()=desktop/，打包后=resources/app/（files 已含 resources/icon.png）。
+    icon: process.platform === 'darwin' ? undefined : path.join(app.getAppPath(), 'resources', 'icon.png'),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
